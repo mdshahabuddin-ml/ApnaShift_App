@@ -3,8 +3,10 @@
 // Layers:
 //   1. Provider adapter (this file): sendMessage + booking/customer texts.
 //      'mock' records into an in-memory outbox (local tests read it);
-//      anything else drops outbound text with a log line (never throws,
-//      so dialog + booking flow work without credentials).
+//      'meta' POSTs the Meta Cloud API (WHATSAPP_TOKEN +
+//      WHATSAPP_PHONE_NUMBER_ID; missing creds -> ok:false, never throws);
+//      anything else drops outbound text with a log line, so dialog +
+//      booking flow work without credentials.
 //   2. Conversation state machine (this file): START -> PICKUP -> DROP ->
 //      VEHICLE -> DATE_TIME -> PAYMENT -> CONFIRMATION -> BOOKING_CREATED.
 //      State lives in wa_conversations (survives restarts); duplicate
@@ -41,6 +43,11 @@ function activeProvider() {
 
 // ---- Provider adapter interface ----
 const mockOutbox = [];
+const MOCK_OUTBOX_MAX = 1000;
+// Asia/Kolkata — fixed UTC+05:30, no DST. Customer-typed "YYYY-MM-DD HH:mm"
+// is IST wall-clock (same as booking.html's local Date(...) on an Indian
+// device) — NOT UTC. Phase 2 fix: previously Date.UTC() shifted bookings 5.5h.
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
 export function mockOutboxList() {
   return mockOutbox;
@@ -55,12 +62,50 @@ function maskPhone(phone) {
   return p.length > 4 ? `***${p.slice(-4)}` : '***';
 }
 
+// Meta Cloud API (provider=meta): POST text via graph.facebook.com.
+// Never throws — network/HTTP errors log + report ok:false so dialog,
+// accept and trip flows always complete. 10-digit IN numbers get +91.
+async function metaSend(to, text) {
+  const token = process.env.WHATSAPP_TOKEN ?? '';
+  const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID ?? '';
+  if (!token || !phoneId) {
+    console.log('[wa:meta] outbound suppressed (WHATSAPP_TOKEN / WHATSAPP_PHONE_NUMBER_ID not set).');
+    return { ok: false, channel: 'meta' };
+  }
+  const digits = String(to).replace(/\D/g, '');
+  const toE164 = digits.length === 10 ? `91${digits}` : digits;
+  try {
+    const res = await fetch(`https://graph.facebook.com/v20.0/${phoneId}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        to: toE164,
+        type: 'text',
+        text: { preview_url: false, body: String(text) },
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) {
+      const bodyText = await res.text().catch(() => '');
+      console.log(`[wa:meta] send failed ${res.status}: ${bodyText.slice(0, 200)}`);
+      return { ok: false, channel: 'meta' };
+    }
+    return { ok: true, channel: 'meta' };
+  } catch (err) {
+    console.log(`[wa:meta] send error: ${err?.message ?? err}`);
+    return { ok: false, channel: 'meta' };
+  }
+}
+
 export async function sendMessage(to, text) {
   const provider = activeProvider();
   if (provider === 'mock') {
+    if (mockOutbox.length >= MOCK_OUTBOX_MAX) mockOutbox.shift();
     mockOutbox.push({ to: String(to), text: String(text), at: new Date().toISOString() });
     return { ok: true, channel: 'mock' };
   }
+  if (provider === 'meta') return metaSend(to, text);
   console.log(`[wa:${provider || 'none'}] outbound to ${maskPhone(to)} suppressed (no credentials).`);
   return { ok: false, channel: provider || 'none' };
 }
@@ -83,6 +128,19 @@ export async function sendDriverAssigned(to, { bookingId, driverName }) {
 
 export async function sendDriverArriving(to, { bookingId }) {
   return sendMessage(to, `Your driver is arriving soon (booking ${bookingId}). Please get ready.`);
+}
+
+// Trip started + delivery OTP (WHATSAPP customers have no in-app screen,
+// so the verification code travels over the same channel as the trip texts).
+export async function sendTripStarted(to, { bookingId, deliveryOtp }) {
+  const otpPart =
+    deliveryOtp != null
+      ? ` Your delivery code is ${deliveryOtp} — share it with the driver only at drop-off to complete the trip.`
+      : '';
+  return sendMessage(
+    to,
+    `Trip started! Booking ${bookingId} is on the way.${otpPart}`,
+  );
 }
 
 export async function sendBookingCompleted(to, { bookingId, fareRs }) {
@@ -151,27 +209,49 @@ function parsePayment(text) {
   return null;
 }
 
+// "YYYY-MM-DD HH:mm" from the customer is IST wall-clock. Interpret it as
+// IST (store UTC ISO), and display stored times back as IST in the summary.
 function parseDateTime(text) {
   const t = norm(text);
   if (/^(now|abhi|aaj|turant|asap)$/.test(t)) return { scheduledAt: null };
   const m = t.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})$/);
   if (!m) return null;
-  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5])));
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const h = Number(m[4]);
+  const mi = Number(m[5]);
+  // Round-trip the wall clock first (rejects 2030-13-45 99:99 — overflow
+  // rolls over inside Date.UTC), THEN subtract the fixed IST offset.
+  const wall = new Date(Date.UTC(y, mo - 1, d, h, mi));
   if (
-    dt.getUTCFullYear() !== Number(m[1]) ||
-    dt.getUTCMonth() !== Number(m[2]) - 1 ||
-    dt.getUTCDate() !== Number(m[3]) ||
-    dt.getTime() <= Date.now()
+    wall.getUTCFullYear() !== y ||
+    wall.getUTCMonth() !== mo - 1 ||
+    wall.getUTCDate() !== d ||
+    wall.getUTCHours() !== h ||
+    wall.getUTCMinutes() !== mi
   ) {
     return null;
   }
-  return { scheduledAt: dt.toISOString() };
+  const ist = new Date(wall.getTime() - IST_OFFSET_MS);
+  if (ist.getTime() <= Date.now()) return null;
+  return { scheduledAt: ist.toISOString() };
+}
+
+// UTC ISO -> "YYYY-MM-DD HH:mm" IST (what the customer typed — matches how
+// booking.html renders the same scheduled time in-app).
+function formatIst(iso) {
+  const t = new Date(iso).getTime() + IST_OFFSET_MS;
+  if (!Number.isFinite(t)) return String(iso);
+  const d = new Date(t);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
 }
 
 function summaryText(d) {
   return (
     `Booking summary:\nPickup: ${d.pickup.address}\nDrop: ${d.drop.address}\n` +
-    `Vehicle: ${d.vehicle}\nTime: ${d.scheduledAt ? d.scheduledAt : 'Now'}\n` +
+    `Vehicle: ${d.vehicle}\nTime: ${d.scheduledAt ? formatIst(d.scheduledAt) : 'Now'}\n` +
     `Payment: ${d.payment === 'cash' ? 'Cash (COD)' : 'Online (UPI)'}\n` +
     `Type YES to confirm, or NO to change.`
   );

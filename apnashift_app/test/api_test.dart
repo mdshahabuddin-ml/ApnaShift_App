@@ -50,10 +50,14 @@ MockClient okClient() => MockClient((req) async {
             'distance_km': 5.2,
             'base_fare': 350,
             'distance_fare': 91,
+            'size_charge': 0,
+            'weight_charge': 60,
+            'bulky_charge': 100,
+            'items_charge': 80,
             'helper_charge': 0,
-            'total': 440,
-            'estimate_min': 400,
-            'estimate_max': 480,
+            'total': 681,
+            'estimate_min': 600,
+            'estimate_max': 760,
           }),
           200,
         );
@@ -412,8 +416,8 @@ void main() {
         dropLat: 22.7296,
         dropLng: 75.8677,
         vehicleType: 'pickup');
-    expect(q.total, 440);
-    expect(q.min, 400);
+    expect(q.total, 681);
+    expect(q.min, 600);
     final b = await api.create(
         pickupAddress: 'A',
         pickupLat: 22.7,
@@ -425,6 +429,65 @@ void main() {
         idempotencyKey: 'k1');
     expect(b.id, 'b-new');
     expect(b.cancellable, isTrue);
+  });
+
+  test('pricing v2 fields are SENT and the breakdown PARSES', () async {
+    // Regression guard: app in chhe fields bhejna bhool gaya tha, to backend
+    // chhota/0/1/false default le leta tha -> size/weight/bulky/items
+    // charge kabhi lagta hi nahi tha (aur item_count DB me hamesha 1).
+    Map<String, dynamic>? seenBody;
+    final client = MockClient((req) async {
+      if (req.url.path == '/api/bookings/estimate-price') {
+        seenBody = jsonDecode(req.body) as Map<String, dynamic>;
+      }
+      return http.Response(
+          jsonEncode({
+            'ok': true,
+            'vehicle_type': 'pickup',
+            'distance_km': 5.2,
+            'base_fare': 350,
+            'distance_fare': 91,
+            'size_charge': 40,
+            'weight_charge': 60,
+            'bulky_charge': 100,
+            'items_charge': 300,
+            'helper_charge': 50,
+            'total': 941,
+            'estimate_min': 900,
+            'estimate_max': 990,
+          }),
+          200);
+    });
+    final api = BookingsApi(ApiClient(httpClient: client));
+    final q = await api.estimate(
+        pickupLat: 22.7196,
+        pickupLng: 75.8577,
+        dropLat: 22.7296,
+        dropLng: 75.8677,
+        vehicleType: 'pickup',
+        helperNeeded: true,
+        vehicleSizeTier: 'bada',
+        goodsWeightKg: 420,
+        itemCount: 20,
+        hasBulkyItem: true);
+
+    expect(seenBody!['vehicle_size_tier'], 'bada');
+    expect(seenBody!['goods_weight_kg'], 420);
+    expect(seenBody!['item_count'], 20);
+    expect(seenBody!['has_bulky_item'], isTrue);
+
+    expect(q.sizeCharge, 40);
+    expect(q.weightCharge, 60);
+    expect(q.bulkyCharge, 100);
+    expect(q.itemsCharge, 300);
+    expect(q.bulkyAndItemsCharge, 400);
+  });
+
+  test('isAuthError matches only invalid/missing token', () {
+    expect(isAuthError(ApiException('invalid_token', 401)), isTrue);
+    expect(isAuthError(ApiException('missing_token', 401)), isTrue);
+    expect(isAuthError(ApiException('validation_failed', 400)), isFalse);
+    expect(isAuthError(Exception('network')), isFalse);
   });
 
   test('booking flags (cancellable/trackable/rateable)', () async {

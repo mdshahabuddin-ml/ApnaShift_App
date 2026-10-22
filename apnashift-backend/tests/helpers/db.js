@@ -1,19 +1,21 @@
 // Shared helper for DB integration tests: apply schema + migrations + seed,
 // truncate after each test. Mode decided by tests/setup.js (runs before test
-// file imports — see vitest.config.js setupFiles):
-//   TEST_DATABASE_URL set        -> pg against that URL (CI unchanged)
-//   else MSSQL_* creds in .env   -> mssql against ApnaShiftDB_test
-//   else                         -> no DB (suites skip via hasTestDb)
+// file imports — see vitest.config.js setupFiles) AND mirrored here (this
+// module must agree with setup.js or the app and the helper would use two
+// different engines):
+//   MSSQL_* creds present (local .env)  -> mssql against ApnaShiftDB_test
+//   else TEST_DATABASE_URL set (CI)     -> pg against that URL
+//   else                                -> no DB (suites skip via hasTestDb)
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { createMssqlPool, mssqlQuery } from '../../src/mssql/db.js';
 
-export const testDbMode = process.env.TEST_DATABASE_URL
-  ? 'pg'
-  : process.env.MSSQL_USER
-    ? 'mssql'
+export const testDbMode = process.env.MSSQL_USER
+  ? 'mssql'
+  : process.env.TEST_DATABASE_URL
+    ? 'pg'
     : 'none';
 export const hasTestDb = testDbMode !== 'none';
 

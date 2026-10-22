@@ -173,7 +173,12 @@ describeDb('bookings flow (DB)', () => {
     await request(app).patch(`/api/driver/bookings/${booking2.id}/accept`).set(dAuth);
     await request(app).patch(`/api/driver/bookings/${booking2.id}/status`).set(dAuth).send({ status: 'arrived' });
     await request(app).patch(`/api/driver/bookings/${booking2.id}/status`).set(dAuth).send({ status: 'in_transit' });
-    await request(app).patch(`/api/driver/bookings/${booking2.id}/status`).set(dAuth).send({ status: 'delivered' });
+    const otp = await request(app)
+      .get(`/api/bookings/${booking2.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .then((r) => r.body.booking.delivery_otp);
+    expect(otp).toMatch(/^\d{6}$/);
+    await request(app).patch(`/api/driver/bookings/${booking2.id}/status`).set(dAuth).send({ status: 'delivered', otp });
 
     const cancelDelivered = await request(app)
       .patch(`/api/bookings/${booking2.id}/cancel`)
@@ -237,13 +242,27 @@ describeDb('bookings flow (DB)', () => {
     expect(skip.status).toBe(409);
     expect(skip.body.error).toBe('invalid_transition');
 
-    for (const s of ['arrived', 'in_transit', 'delivered']) {
-      const r = await request(app)
-        .patch(`/api/driver/bookings/${booking.id}/status`)
-        .set(dAuth)
-        .send({ status: s });
-      expect(r.status).toBe(200);
-    }
+    // Valid sequence: arrived -> in_transit -> delivered (with OTP)
+    await request(app)
+      .patch(`/api/driver/bookings/${booking.id}/status`)
+      .set(dAuth)
+      .send({ status: 'arrived' })
+      .expect(200);
+    await request(app)
+      .patch(`/api/driver/bookings/${booking.id}/status`)
+      .set(dAuth)
+      .send({ status: 'in_transit' })
+      .expect(200);
+    const otp = await request(app)
+      .get(`/api/bookings/${booking.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .then((r) => r.body.booking.delivery_otp);
+    expect(otp).toMatch(/^\d{6}$/);
+    await request(app)
+      .patch(`/api/driver/bookings/${booking.id}/status`)
+      .set(dAuth)
+      .send({ status: 'delivered', otp })
+      .expect(200);
   });
 
   it('driver history + weekly earnings', async () => {
@@ -253,9 +272,14 @@ describeDb('bookings flow (DB)', () => {
     const booking = await makeBooking(token);
 
     await request(app).patch(`/api/driver/bookings/${booking.id}/accept`).set(dAuth);
-    for (const s of ['arrived', 'in_transit', 'delivered']) {
-      await request(app).patch(`/api/driver/bookings/${booking.id}/status`).set(dAuth).send({ status: s });
-    }
+    await request(app).patch(`/api/driver/bookings/${booking.id}/status`).set(dAuth).send({ status: 'arrived' });
+    await request(app).patch(`/api/driver/bookings/${booking.id}/status`).set(dAuth).send({ status: 'in_transit' });
+    const otp = await request(app)
+      .get(`/api/bookings/${booking.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .then((r) => r.body.booking.delivery_otp);
+    expect(otp).toMatch(/^\d{6}$/);
+    await request(app).patch(`/api/driver/bookings/${booking.id}/status`).set(dAuth).send({ status: 'delivered', otp });
 
     const history = await request(app).get('/api/driver/bookings').set(dAuth);
     expect(history.status).toBe(200);

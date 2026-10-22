@@ -29,6 +29,7 @@ class Booking {
   final BookingDriver? driver;
   final BookingPayment? payment;
   final Map<String, dynamic>? estimate;
+  final String? deliveryOtp;
 
   const Booking({
     required this.id,
@@ -59,6 +60,7 @@ class Booking {
     this.driver,
     this.payment,
     this.estimate,
+    this.deliveryOtp,
   });
 
   static double? _num(dynamic v) =>
@@ -126,6 +128,7 @@ class Booking {
       estimate: j['estimate'] is Map
           ? Map<String, dynamic>.from(j['estimate'] as Map)
           : null,
+      deliveryOtp: j['delivery_otp']?.toString(),
     );
   }
 
@@ -179,11 +182,16 @@ class BookingPayment {
 }
 
 /// Server estimate: POST /api/bookings/estimate-price.
+/// Pricing v2 breakdown — website parity (create-booking.html fare card).
 class PriceEstimate {
   final String vehicleType;
   final double distanceKm;
   final double baseFare;
   final double distanceFare;
+  final double sizeCharge;
+  final double weightCharge;
+  final double bulkyCharge;
+  final double itemsCharge;
   final double helperCharge;
   final double total;
   final double min;
@@ -194,11 +202,18 @@ class PriceEstimate {
     required this.distanceKm,
     required this.baseFare,
     required this.distanceFare,
+    this.sizeCharge = 0,
+    this.weightCharge = 0,
+    this.bulkyCharge = 0,
+    this.itemsCharge = 0,
     required this.helperCharge,
     required this.total,
     required this.min,
     required this.max,
   });
+
+  /// Website "Bulky / Items" row — both surcharges in one line.
+  double get bulkyAndItemsCharge => bulkyCharge + itemsCharge;
 
   static double _n(dynamic v) => double.tryParse('$v') ?? 0;
 
@@ -207,6 +222,10 @@ class PriceEstimate {
         distanceKm: _n(j['distance_km']),
         baseFare: _n(j['base_fare']),
         distanceFare: _n(j['distance_fare']),
+        sizeCharge: _n(j['size_charge']),
+        weightCharge: _n(j['weight_charge']),
+        bulkyCharge: _n(j['bulky_charge']),
+        itemsCharge: _n(j['items_charge']),
         helperCharge: _n(j['helper_charge']),
         total: _n(j['total']),
         min: _n(j['estimate_min']),

@@ -32,15 +32,18 @@ process.env.BCRYPT_ROUNDS ??= '4';
 const require = createRequire(import.meta.url);
 require('dotenv').config();
 
-// Test DB mode:
-// 1. TEST_DATABASE_URL set (CI / local PG) -> pg driver against that URL,
-//    regardless of local MSSQL_* creds in .env.
-// 2. Else MSSQL creds present -> mssql driver against the test database
-//    (ApnaShiftDB_test by default; override with TEST_MSSQL_DATABASE).
-if (process.env.TEST_DATABASE_URL) {
-  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
-  process.env.DB_DRIVER = 'pg';
-} else if (process.env.MSSQL_USER) {
+// Test DB mode (permanent rule: ApnaShift is MSSQL ONLY):
+// 1. MSSQL creds present (local .env) -> mssql driver against the test
+//    database (ApnaShiftDB_test by default; override with TEST_MSSQL_DATABASE).
+//    MSSQL wins over a stray TEST_DATABASE_URL so a leftover dead Postgres
+//    URL in the shell can never silently route the suite to pg.
+// 2. Else TEST_DATABASE_URL set (CI GitHub runner, no SQL Server) -> pg
+//    driver against that URL. CI has no MSSQL_* vars, so behaviour there
+//    is unchanged.
+if (process.env.MSSQL_USER) {
   process.env.DB_DRIVER = 'mssql';
   process.env.MSSQL_DATABASE = process.env.TEST_MSSQL_DATABASE ?? 'ApnaShiftDB_test';
+} else if (process.env.TEST_DATABASE_URL) {
+  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+  process.env.DB_DRIVER = 'pg';
 }

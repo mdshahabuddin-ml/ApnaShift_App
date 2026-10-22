@@ -160,6 +160,18 @@ describe('buildEstimate - mock distance provider', () => {
       }),
     ).rejects.toMatchObject({ status: 400, message: 'distance_too_far' });
   });
+  it('zero distance par 400 invalid_route (identical pickup/drop, DB CHECK se pehle)', async () => {
+    await expect(
+      buildEstimate({
+        pickup: { lat: 22.72, lng: 75.86 },
+        drop: { lat: 22.72, lng: 75.86 },
+        vehicleType: 'pickup',
+        helperNeeded: false,
+        rates: { pickup: RATES.pickup },
+        measure: async () => 0,
+      }),
+    ).rejects.toMatchObject({ status: 400, message: 'invalid_route' });
+  });
 });
 
 describe('POST /api/bookings/estimate-price - validation (DB se pehle)', () => {

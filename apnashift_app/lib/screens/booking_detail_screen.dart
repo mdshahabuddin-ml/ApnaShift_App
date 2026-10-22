@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import '../api/api_client.dart';
 import '../api/bookings_api.dart';
 import '../auth/session.dart';
@@ -8,8 +10,40 @@ import '../settings/app_settings.dart';
 import '../widgets/app_scaffold.dart';
 import 'tracking_screen.dart';
 
-/// Single trip — booking-detail.html parity: status badge, fare, payment
-/// (UPI copy / Cash), driver (accepted+), cancel/dispute/rating actions.
+/// Humanized status labels for UI display.
+const Map<String, String> _statusLabel = {
+  'pending': 'Pending',
+  'accepted': 'Driver assigned',
+  'arrived': 'Driver arrived',
+  'in_transit': 'On the way',
+  'delivered': 'Delivered',
+  'cancelled': 'Cancelled',
+};
+
+/// Humanized vehicle type labels for UI display.
+const Map<String, String> _vehicleLabel = {
+  'pickup': 'Pickup',
+  'mini_truck': 'Mini Truck',
+  'mini_tractor': 'Mini Tractor',
+};
+
+/// Humanized cancel reason labels for UI display.
+const Map<String, String> _cancelReasonLabel = {
+  'wrong_pickup': 'Wrong pickup location',
+  'wrong_drop': 'Wrong drop location',
+  'wrong_vehicle': 'Wrong vehicle type',
+  'changed_plan': 'Changed plans',
+  'duplicate': 'Duplicate booking',
+  'driver_issue': 'Driver issue',
+  'other': 'Other',
+};
+
+/// Format DateTime to local string (e.g., "Oct 22, 2026 2:30 PM").
+String _fmtLocal(DateTime? dt) {
+  if (dt == null) return '—';
+  final local = dt.toLocal();
+  return DateFormat('MMM d, yyyy h:mm a').format(local);
+}
 class BookingDetailScreen extends StatefulWidget {
   final Session session;
   final AppSettings settings;
@@ -35,6 +69,13 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
   int _stars = 0;
   final _comment = TextEditingController();
 
+  /// Auto-refresh: driver accept/arrive/track ki status badalti rehti hai,
+  /// aur customer ko tab-tak pata hi nahi chalta ki driver aa chuka hai
+  /// (manual pull-to-refresh tak). Non-terminal status par 10s poll, aur
+  /// delivered/cancelled par band.
+  Timer? _poll;
+  static const Set<String> _terminal = {'delivered', 'cancelled'};
+
   @override
   void initState() {
     super.initState();
@@ -43,16 +84,36 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
 
   @override
   void dispose() {
+    _poll?.cancel();
     _dispute.dispose();
     _comment.dispose();
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
+  void _syncPoll() {
+    final done = _b == null || _terminal.contains(_b!.status);
+    if (done) {
+      _poll?.cancel();
+      _poll = null;
+      return;
+    }
+    _poll ??= Timer.periodic(const Duration(seconds: 10), (_) {
+      if (!mounted) {
+        _poll?.cancel();
+        return;
+      }
+      _load(silent: true);
     });
+  }
+
+  /// [silent] = background poll: purana data rehne do, sirf naya daalo.
+  Future<void> _load({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final b = await _api.get(widget.bookingId);
       Map<String, dynamic>? r;
@@ -65,8 +126,16 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
         _rating = r;
         _loading = false;
       });
+      _syncPoll();
     } catch (e) {
       if (!mounted) return;
+      if (isAuthError(e)) {
+        _sessionExpired();
+        return;
+      }
+      // Silent poll ki failure me existing view ko blank mat karo; sirf
+      // tab dikhao jab pehle se kuch nahi hai (ya manual load thi).
+      if (silent && _b != null) return;
       setState(() {
         _error = e is ApiException
             ? 'Failed to load (${e.code}). Pull to refresh.'
@@ -74,6 +143,17 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
         _loading = false;
       });
     }
+  }
+
+  /// Dead token — logout + wapas previous screen, warna user stale
+  /// screen par reh kar har action me same error dekhta rehta hai.
+  void _sessionExpired() {
+    unawaited(widget.session.logout());
+    if (!mounted) return;
+    final m = ScaffoldMessenger.of(context);
+    Navigator.of(context).pop();
+    m.showSnackBar(
+        const SnackBar(content: Text('Your session has expired — please log in again.')));
   }
 
   Future<void> _cancel(String reason) async {
@@ -90,6 +170,10 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
+      if (isAuthError(e)) {
+        _sessionExpired();
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(e is ApiException
               ? 'Cancel failed (${e.code})'
@@ -199,6 +283,7 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
                     children: [
                       _statusCard(),
                       _routeCard(),
+                      _otpCard(),
                       _payCard(),
                       if (_b!.driver != null) _driverCard(),
                       _actions(),
@@ -212,6 +297,7 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
   }
 
   Widget _pill(String s) {
+    final label = _statusLabel[s] ?? s;
     Color c = Colors.grey;
     if (s == 'delivered') c = Colors.green;
     if (s == 'cancelled') c = Colors.red;
@@ -220,20 +306,64 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration:
           BoxDecoration(color: c.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(20)),
-      child: Text(s,
+      child: Text(label,
           style: TextStyle(color: c, fontWeight: FontWeight.w800)),
     );
   }
 
   Widget _statusCard() => Card(
         child: ListTile(
-          title: Text('Trip • ${_b!.vehicleType}',
+          title: Text('Trip • ${_vehicleLabel[_b!.vehicleType] ?? _b!.vehicleType}',
               style: const TextStyle(fontWeight: FontWeight.w800)),
           subtitle: Text(
-              'Created ${_b!.createdAt?.toString().split('.').first ?? '—'}'),
+              'Created ${_fmtLocal(_b!.createdAt)}'),
           trailing: _pill(_b!.status),
         ),
       );
+
+  Widget _otpCard() {
+    if (_b!.status != 'in_transit' || _b!.deliveryOtp == null) {
+      return const SizedBox.shrink();
+    }
+    return Card(
+      color: Colors.green.shade50,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Delivery Verification Code',
+                style: TextStyle(fontWeight: FontWeight.w800, color: Colors.green)),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Text(
+                  _b!.deliveryOtp!,
+                  style: const TextStyle(
+                      fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: 4),
+                ),
+                const SizedBox(width: 12),
+                IconButton(
+                  icon: const Icon(Icons.copy, size: 20),
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: _b!.deliveryOtp!));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Delivery code copied.')));
+                  },
+                  tooltip: 'Copy code',
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Share this 6-digit code with the driver only at drop-off to complete the delivery.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _routeCard() => Card(
         child: Padding(
@@ -245,11 +375,13 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
                 Text('Drop: ${_b!.dropAddress ?? '—'}'),
                 if (_b!.distanceKm != null)
                   Text('Distance: ${_b!.distanceKm} km'),
+                if (_b!.scheduledTime != null)
+                  Text('Scheduled: ${_fmtLocal(_b!.scheduledTime)}'),
                 Text(
                     'Fare: ₹${_b!.priceRs?.toStringAsFixed(0) ?? '—'} (${_b!.paymentMethod})'),
                 Text('Items: ${_b!.itemDescription?.isNotEmpty == true ? _b!.itemDescription! : '—'}'),
                 if (_b!.status == 'cancelled' && _b!.cancelReason != null)
-                  Text('Cancel: ${_b!.cancelReason} (${_b!.cancelledBy ?? ''})',
+                  Text('Cancel: ${_cancelReasonLabel[_b!.cancelReason] ?? _b!.cancelReason} (${_b!.cancelledBy ?? ''})',
                       style: const TextStyle(color: Colors.red)),
                 if (_b!.disputed)
                   Text('Disputed: ${_b!.disputeReason ?? ''}',

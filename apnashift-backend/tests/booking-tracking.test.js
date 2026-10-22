@@ -183,10 +183,15 @@ describeDb('booking -> live tracking E2E (DB)', () => {
       .set('Authorization', `Bearer ${driver.token}`)
       .send({ status: 'in_transit' })
       .expect(200);
+    const otp = await request(app)
+      .get(`/api/bookings/${bookingId}`)
+      .set('Authorization', `Bearer ${user.token}`)
+      .then((r) => r.body.booking.delivery_otp);
+    expect(otp).toMatch(/^\d{6}$/);
     await request(app)
       .patch(`/api/driver/bookings/${bookingId}/status`)
       .set('Authorization', `Bearer ${driver.token}`)
-      .send({ status: 'delivered' })
+      .send({ status: 'delivered', otp })
       .expect(200);
     const postAfter = await request(app)
       .post(`/api/driver/bookings/${bookingId}/location`)

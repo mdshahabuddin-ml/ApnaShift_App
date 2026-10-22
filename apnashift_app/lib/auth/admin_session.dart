@@ -68,8 +68,12 @@ class AdminSession extends ChangeNotifier {
           } else {
             user = u;
           }
-        } catch (_) {
-          await logout(silent: true);
+        } on ApiException catch (e) {
+          // Dead token only — network blips keep the stored token for the
+          // next launch (parity with Session.restore).
+          if (isAuthError(e)) {
+            await logout(silent: true);
+          }
         }
       }
     } catch (_) {

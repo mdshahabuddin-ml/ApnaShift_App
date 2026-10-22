@@ -71,10 +71,11 @@ export const bookingCreateSchema = z.object({
   goods_weight_kg: goodsWeightField,
   item_count: itemCountField,
   has_bulky_item: bulkyField,
-  // UPI default; cash bhi chalega. 'online' reserved (gateway nahi hai).
+  // UPI default; cash bhi chalega. 'online' reserved (gateway nahi hai) —
+  // removed from enum so it can never be submitted (backend also rejects).
   payment_method: z
-    .enum(['cash', 'upi', 'online'], {
-      errorMap: () => ({ message: 'payment_method must be cash, upi, or online.' }),
+    .enum(['cash', 'upi'], {
+      errorMap: () => ({ message: 'payment_method must be cash or upi.' }),
     })
     .default('upi'),
   // Items to Shift mandatory: kam se kam ek item + quantity (e.g. "2x Bed, 1x Sofa").
@@ -104,6 +105,13 @@ export const driverStatusSchema = z.object({
   status: z.enum(['arrived', 'in_transit', 'delivered'], {
     errorMap: () => ({ message: 'status must be arrived, in_transit, or delivered.' }),
   }),
+  // Delivery verification code (customer sees it in-app during in_transit).
+  // Required when the booking has a live OTP; ignored for other statuses.
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'otp must be the 6-digit delivery code shown to the customer.')
+    .optional(),
 });
 
 // Customer cancellation reasons (fixed set — DB CHECK mirrors this list).
