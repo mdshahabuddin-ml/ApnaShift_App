@@ -49,8 +49,12 @@ class DriverSession extends ChangeNotifier {
           } else {
             user = me;
           }
-        } catch (_) {
-          await logout(silent: true);
+        } on ApiException catch (e) {
+          // Dead token only — network blips keep the stored token for the
+          // next launch (parity with Session.restore).
+          if (isAuthError(e)) {
+            await logout(silent: true);
+          }
         }
       }
     } catch (_) {
@@ -120,7 +124,13 @@ class DriverSession extends ChangeNotifier {
   }
 
   Future<void> logout({bool silent = false}) async {
-    PushTokens.unregister(api);
+    // Unregister while the auth header is still attached; bounded so a
+    // dead network can't hang logout (see Session.logout).
+    try {
+      await PushTokens.unregister(api).timeout(const Duration(seconds: 3));
+    } catch (_) {
+      // best-effort
+    }
     api.setToken(null);
     await _store.delete();
     user = null;

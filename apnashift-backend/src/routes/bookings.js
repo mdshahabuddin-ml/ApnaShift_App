@@ -29,6 +29,7 @@ import {
   toPublicPoint,
 } from '../services/tracking.js';
 import { attachPayments } from '../services/payments.js';
+import { mintDeliveryOtp, currentDeliveryOtp, DELIVERY_OTP_MAX_ATTEMPTS } from '../services/deliveryOtp.js';
 import { ratesFor, createBookingRow } from '../services/bookings.js';
 import { buildEstimate } from '../services/pricing.js';
 import { parseIdempotencyKey, hashBookingRequest } from '../services/idempotency.js';
@@ -54,7 +55,7 @@ const BOOKING_COLS = `id, user_id, driver_id, pickup_address, pickup_lat, pickup
   drop_address, drop_lat, drop_lng, vehicle_type, helper, item_description,
   scheduled_at, delivered_at, distance_km, price_rs, status, created_at, updated_at,
   cancel_reason, cancelled_by, cancelled_at, payment_method,
-  commission_percent, disputed, dispute_reason,
+  commission_percent, booking_source, disputed, dispute_reason,
   vehicle_size_tier, goods_weight_kg, item_count, has_bulky_item`;
 
 // DB row -> API shape (vehicle snake_case, price as number).
@@ -107,30 +108,49 @@ export function toPublicBooking(row) {
 
 // (ratesFor lives in services/bookings.js — shared with the WhatsApp flow.)
 
-// POST /api/bookings/estimate-price (public) — blocked during maintenance mode.
-bookingsRoutes.post('/estimate-price', estimateLimiter, maintenanceGate, appUpdateGate, async (req, res, next) => {
+// Body validation BEFORE maintenanceGate/appUpdateGate — both gates query the
+// DB, so a bad payload must still come back as 400 validation_failed even when
+// the DB is unreachable (tests: "validation — DB se pehle").
+const validateEstimateBody = (req, res, next) => {
   try {
-    const {
-      pickup, drop, vehicle_type, helper_needed,
-      vehicle_size_tier, goods_weight_kg, item_count, has_bulky_item,
-    } = parseBody(estimateSchema, req.body);
-
-    const estimate = await buildEstimate({
-      pickup,
-      drop,
-      vehicleType: vehicle_type,
-      helperNeeded: helper_needed,
-      vehicleSizeTier: vehicle_size_tier,
-      goodsWeightKg: goods_weight_kg,
-      itemCount: item_count,
-      hasBulkyItem: has_bulky_item,
-      rates: await ratesFor(vehicle_type),
-    });
-    res.json({ ok: true, ...estimate });
+    req.body = parseBody(estimateSchema, req.body);
+    next();
   } catch (err) {
     next(err);
   }
-});
+};
+
+// POST /api/bookings/estimate-price (public) — blocked during maintenance mode.
+bookingsRoutes.post(
+  '/estimate-price',
+  estimateLimiter,
+  validateEstimateBody,
+  maintenanceGate,
+  appUpdateGate,
+  async (req, res, next) => {
+    try {
+      const {
+        pickup, drop, vehicle_type, helper_needed,
+        vehicle_size_tier, goods_weight_kg, item_count, has_bulky_item,
+      } = req.body;
+
+      const estimate = await buildEstimate({
+        pickup,
+        drop,
+        vehicleType: vehicle_type,
+        helperNeeded: helper_needed,
+        vehicleSizeTier: vehicle_size_tier,
+        goodsWeightKg: goods_weight_kg,
+        itemCount: item_count,
+        hasBulkyItem: has_bulky_item,
+        rates: await ratesFor(vehicle_type),
+      });
+      res.json({ ok: true, ...estimate });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 // NEW_BOOKING event payload — required fields only, built from the public
 // booking shape. No phones/names/tokens/hashes ever enter the event.
@@ -192,7 +212,8 @@ bookingsRoutes.post('/', requireAuth, requireRole('user'), writeLimiter, mainten
       itemDescription: item_description,
       scheduledAt: scheduled_time,
       paymentMethod: payment_method,
-      source: 'WEB',
+      // Detect mobile app via X-App-Version header (Flutter app sets it).
+      source: req.headers['x-app-version'] ? 'MOBILE' : 'WEB',
       vehicleSizeTier: vehicle_size_tier,
       goodsWeightKg: goods_weight_kg,
       itemCount: item_count,
@@ -353,6 +374,24 @@ bookingsRoutes.get('/:id', requireAuth, requireRole('user'), validateIdParam, as
       return res.status(404).json({ ok: false, error: 'not_found' });
     }
     const [booking] = await attachPayments([toPublicBooking(found.rows[0])], 'user');
+    // Delivery OTP (customer view): stable derived code while in_transit.
+    // Re-minted only when missing/expired/locked — polls always see the
+    // same code, so sharing it with the driver is safe.
+    if (booking.status === 'in_transit') {
+      const otpRow = await query(
+        'SELECT delivery_otp_secret, delivery_otp_expires, delivery_otp_attempts FROM bookings WHERE id = $1',
+        [booking.id],
+      );
+      const row = otpRow.rows[0];
+      const needsMint =
+        !row?.delivery_otp_secret ||
+        (row.delivery_otp_expires != null &&
+          new Date(row.delivery_otp_expires).getTime() < Date.now()) ||
+        (row.delivery_otp_attempts ?? 0) >= DELIVERY_OTP_MAX_ATTEMPTS;
+      booking.delivery_otp = needsMint
+        ? await mintDeliveryOtp(query, booking.id)
+        : currentDeliveryOtp(row);
+    }
     // Accepted ya aage: assigned driver ka UPI ID (upi payment par frontend dikhayega).
     if (booking.driver_id && ['accepted', 'arrived', 'in_transit', 'delivered'].includes(booking.status)) {
       const d = await query(

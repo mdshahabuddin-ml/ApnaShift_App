@@ -121,6 +121,13 @@ export async function buildEstimate({
     throw err;
   }
   const km = await measure(pickup, drop);
+  // DB CHECK is distance_km > 0 — reject identical/too-close pins here with
+  // a clean 400 instead of letting the INSERT blow up as a 500.
+  if (!(km > 0)) {
+    const err = new Error('invalid_route');
+    err.status = 400;
+    throw err;
+  }
   if (round2(km) > MAX_DISTANCE_KM) {
     const err = new Error('distance_too_far');
     err.status = 400;

@@ -73,7 +73,16 @@ export function createApp() {
       origin: config.corsOrigin === '*' ? '*' : config.corsOrigin.split(',').map((s) => s.trim()),
     }),
   );
-  app.use(express.json({ limit: '100kb' }));
+  // verify keeps the raw bytes so /api/whatsapp/webhook can check Meta's
+  // x-hub-signature-256 HMAC (must be over the exact body Meta sent).
+  app.use(
+    express.json({
+      limit: '100kb',
+      verify: (req, _res, buf) => {
+        req.rawBody = buf;
+      },
+    }),
+  );
 
   // Owner admin page (public/admin.html -> /admin.html). API routes
   // will not match first since /api prefix differs — static is safe.

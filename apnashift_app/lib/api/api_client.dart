@@ -22,6 +22,11 @@ class ApiException implements Exception {
   String toString() => 'ApiException($status): $code';
 }
 
+/// Token expire/missing — screens ko sirf message dikhane ki jagah session
+/// logout karna chahiye, warna user dead token ke saath app me hi rehta hai.
+bool isAuthError(Object e) =>
+    e is ApiException && (e.code == 'invalid_token' || e.code == 'missing_token');
+
 /// Thin JSON client: Bearer JWT, {ok:true} check, timeouts.
 class ApiClient {
   /// Installed app version (semver x.y.z) — main.dart startup par

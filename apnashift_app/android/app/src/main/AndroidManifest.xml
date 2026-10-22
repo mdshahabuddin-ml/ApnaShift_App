@@ -1,9 +1,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Local dev API (http://10.0.2.2:3000) needs cleartext + internet. -->
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- Phase 3: driver live-location share (foreground only, active trip). -->
+    <!-- Driver live-location share: while-in-use + foreground service so the
+         GPS timer keeps running when the app is backgrounded mid-trip. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- FCM push notifications -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <application
         android:label="ApnaShift"
         android:name="${applicationName}"
@@ -36,6 +42,24 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Keeps the process (and the 5s GPS POST timer) alive while the
+             driver backgrounds the app during an active trip. -->
+        <service
+            android:name=".LocationShareService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+        <!-- FCM service for push notifications -->
+        <service
+            android:name="io.flutter.plugins.firebasemessaging.FlutterFirebaseMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT"/>
+            </intent-filter>
+        </service>
+        <!-- Default notification channel for FCM -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="apnashift_default"/>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

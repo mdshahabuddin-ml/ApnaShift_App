@@ -5,9 +5,11 @@ import '../api/api_client.dart';
 import '../api/driver_api.dart';
 import '../auth/driver_session.dart';
 import '../models/booking.dart';
+import '../services/foreground_location.dart';
 import '../services/sse.dart';
 import '../settings/app_settings.dart';
 import '../widgets/app_scaffold.dart';
+import 'legal_screen.dart';
 
 /// Driver console — driver-dashboard.html parity (mobile tabs).
 /// Jobs (available + accept/decline + due gate), Trips (active status
@@ -82,6 +84,14 @@ String _friendly(Object e) {
         return 'Check the details.';
       case 'api_base_url_missing':
         return 'API URL is not set — run with flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000 (emulator) or http://<laptop-LAN-IP>:3000 (phone).';
+      case 'delivery_otp_required':
+        return 'The customer must share the 6-digit delivery code from their app.';
+      case 'otp_invalid':
+        return 'Incorrect delivery code. 5 attempts allowed.';
+      case 'otp_expired':
+        return 'Delivery code expired — the customer can refresh to get a new one.';
+      case 'otp_locked':
+        return 'Too many wrong codes — ask the customer to refresh their app for a fresh code.';
       default:
         return 'Failed (${e.code}). Try again.';
     }
@@ -345,8 +355,10 @@ class _TripsTabState extends State<_TripsTab> {
   bool _loading = true;
   bool _busy = false;
   bool _sharing = false;
+  bool _shareStarting = false;
   Timer? _gps;
   String? _gpsMsg;
+  String? _manualStopId;
   final _dispute = TextEditingController();
 
   Booking? get _active {
@@ -369,6 +381,7 @@ class _TripsTabState extends State<_TripsTab> {
   @override
   void dispose() {
     _gps?.cancel();
+    ForegroundLocation.stop();
     _dispute.dispose();
     super.dispose();
   }
@@ -386,12 +399,27 @@ class _TripsTabState extends State<_TripsTab> {
         _total = h.total;
         _loading = false;
       });
+      _syncSharing();
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _error = _friendly(e);
         _loading = false;
       });
+    }
+  }
+
+  /// Auto-start location share whenever an active trip exists (was: manual
+  /// button only — customers frequently saw "No location yet"). A manual
+  /// Stop is respected per booking until the trip changes.
+  void _syncSharing() {
+    final active = _active;
+    if (active == null) {
+      if (_sharing) _stopShare(silent: true);
+      return;
+    }
+    if (!_sharing && _manualStopId != active.id) {
+      _startShare(active);
     }
   }
 
@@ -412,13 +440,56 @@ class _TripsTabState extends State<_TripsTab> {
   Future<void> _advance(Booking b) async {
     final nx = _nextStatus(b);
     if (nx == null) return;
+
+    // For 'delivered', require the customer's 6-digit delivery code.
+    String? otp;
+    if (nx == 'delivered') {
+      final controller = TextEditingController();
+      final confirmed = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (c) => AlertDialog(
+          title: const Text('Enter Delivery Code'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Enter the 6-digit code the customer sees in their app:'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                decoration: const InputDecoration(
+                  hintText: '123456',
+                  border: OutlineInputBorder(),
+                  counterText: '',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            ElevatedButton(onPressed: () => Navigator.pop(c, true), child: const Text('Confirm')),
+          ],
+        ),
+      );
+      if (confirmed != true) {
+        return; // user cancelled
+      }
+      otp = controller.text.trim();
+      if (otp.length != 6 || int.tryParse(otp) == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Please enter a valid 6-digit code.')));
+        return;
+      }
+    }
+
     setState(() => _busy = true);
     try {
-      final updated = await _api.advance(b.id, nx);
+      final updated = await _api.advance(b.id, nx, otp: otp);
       if (!mounted) return;
       setState(() {
-        _items =
-            _items.map((e) => e.id == updated.id ? updated : e).toList();
+        _items = _items.map((e) => e.id == updated.id ? updated : e).toList();
         _busy = false;
       });
       if (nx == 'delivered') await _stopShare(silent: true);
@@ -453,41 +524,69 @@ class _TripsTabState extends State<_TripsTab> {
   }
 
   Future<void> _startShare(Booking b) async {
-    if (!await _ensurePerm()) return;
-    setState(() {
-      _sharing = true;
-      _gpsMsg = 'Sharing… (5s)';
-    });
-    _gps?.cancel();
-    _gps = Timer.periodic(const Duration(seconds: 5), (_) async {
-      try {
-        final pos = await Geolocator.getCurrentPosition(
-            locationSettings:
-                const LocationSettings(accuracy: LocationAccuracy.high));
-        await _api.postLocation(b.id,
-            lat: pos.latitude,
-            lng: pos.longitude,
-            accuracyM: pos.accuracy,
-            speedMps: pos.speed < 0 ? null : pos.speed,
-            headingDeg: pos.heading < 0 ? null : pos.heading);
-        if (!mounted) return;
-        setState(() => _gpsMsg =
-            'Shared ${pos.latitude.toStringAsFixed(5)}, ${pos.longitude.toStringAsFixed(5)} (±${pos.accuracy.toStringAsFixed(0)}m)');
-      } catch (e) {
-        if (!mounted) return;
-        setState(() => _gpsMsg = _friendly(e));
-      }
-    });
+    if (_sharing || _shareStarting) return;
+    _shareStarting = true;
+    try {
+      if (!await _ensurePerm()) return;
+      // Foreground service keeps the process (and this timer) alive when the
+      // driver backgrounds the app mid-trip (Android kills plain timers).
+      await ForegroundLocation.start();
+      if (!mounted) return;
+      _manualStopId = null;
+      setState(() {
+        _sharing = true;
+        _gpsMsg = 'Sharing… (5s)';
+      });
+      _gps?.cancel();
+      _gps = Timer.periodic(const Duration(seconds: 5), (_) async {
+        try {
+          final pos = await Geolocator.getCurrentPosition(
+              locationSettings:
+                  const LocationSettings(accuracy: LocationAccuracy.high));
+          await _api.postLocation(b.id,
+              lat: pos.latitude,
+              lng: pos.longitude,
+              accuracyM: pos.accuracy,
+              speedMps: pos.speed < 0 ? null : pos.speed,
+              headingDeg: pos.heading < 0 ? null : pos.heading);
+          if (!mounted) return;
+          setState(() => _gpsMsg =
+              'Shared ${pos.latitude.toStringAsFixed(5)}, ${pos.longitude.toStringAsFixed(5)} (±${pos.accuracy.toStringAsFixed(0)}m)');
+        } catch (e) {
+          // Trip ended/cancelled remotely — stop posting (was: kept firing
+          // 409s and burning battery until the driver tapped Stop).
+          if (e is ApiException &&
+              (e.code == 'tracking_not_active' ||
+                  e.status == 404 ||
+                  e.status == 409)) {
+            await _stopShare(silent: true);
+            _load();
+            return;
+          }
+          if (!mounted) return;
+          setState(() => _gpsMsg = _friendly(e));
+        }
+      });
+    } finally {
+      _shareStarting = false;
+    }
   }
 
   Future<void> _stopShare({bool silent = false}) async {
     _gps?.cancel();
     _gps = null;
+    await ForegroundLocation.stop();
     if (!mounted) return;
     setState(() {
       _sharing = false;
       if (!silent) _gpsMsg = 'Stopped.';
     });
+  }
+
+  /// Manual Stop — respected for this booking until the trip changes.
+  Future<void> _stopManual() async {
+    _manualStopId = _active?.id;
+    await _stopShare();
   }
 
   Future<void> _sendDispute(Booking b) async {
@@ -579,8 +678,7 @@ class _TripsTabState extends State<_TripsTab> {
                                               'Share location')),
                                     if (_sharing)
                                       OutlinedButton(
-                                          onPressed: () =>
-                                              _stopShare(),
+                                          onPressed: _stopManual,
                                           child: const Text('Stop')),
                                   ]),
                                   if (_gpsMsg != null)
@@ -932,6 +1030,21 @@ class _DriverAccountTabState extends State<_DriverAccountTab> {
                         child: Text(
                             _busy ? 'Please wait…' : 'Save UPI ID')),
                   ]),
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.description_outlined),
+              title: const Text('Driver Terms',
+                  style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: const Text(
+                  'Identity, vehicle, bookings, fare, conduct, payment and commission'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                      builder: (_) => LegalScreen(
+                          settings: widget.settings,
+                          page: LegalPage.driverTerms))),
             ),
           ),
           ElevatedButton(

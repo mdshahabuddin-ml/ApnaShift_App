@@ -29,6 +29,10 @@ class BookingsApi {
   }
 
   /// POST /api/bookings/estimate-price (public, rate-limited).
+  ///
+  /// Pricing v2 fields (website parity — create-booking.html): the server
+  /// defaults them to chhota/0/1/false, so omitting them silently drops the
+  /// size, weight, bulky and extra-item surcharges from the fare.
   Future<PriceEstimate> estimate({
     required double pickupLat,
     required double pickupLng,
@@ -36,12 +40,20 @@ class BookingsApi {
     required double dropLng,
     required String vehicleType,
     bool helperNeeded = false,
+    String vehicleSizeTier = 'chhota',
+    double goodsWeightKg = 0,
+    int itemCount = 1,
+    bool hasBulkyItem = false,
   }) async {
     final d = await _api.post('/api/bookings/estimate-price', body: {
       'pickup': {'lat': pickupLat, 'lng': pickupLng},
       'drop': {'lat': dropLat, 'lng': dropLng},
       'vehicle_type': vehicleType,
       'helper_needed': helperNeeded,
+      'vehicle_size_tier': vehicleSizeTier,
+      'goods_weight_kg': goodsWeightKg,
+      'item_count': itemCount,
+      'has_bulky_item': hasBulkyItem,
     });
     return PriceEstimate.fromJson(d);
   }
@@ -60,6 +72,10 @@ class BookingsApi {
     String itemDescription = '',
     DateTime? scheduledTime,
     String? idempotencyKey,
+    String vehicleSizeTier = 'chhota',
+    double goodsWeightKg = 0,
+    int itemCount = 1,
+    bool hasBulkyItem = false,
   }) async {
     final d = await _api.post('/api/bookings',
         headers: idempotencyKey == null
@@ -76,6 +92,10 @@ class BookingsApi {
           'helper_needed': helperNeeded,
           'payment_method': paymentMethod,
           'item_description': itemDescription,
+          'vehicle_size_tier': vehicleSizeTier,
+          'goods_weight_kg': goodsWeightKg,
+          'item_count': itemCount,
+          'has_bulky_item': hasBulkyItem,
           if (scheduledTime != null)
             'scheduled_time': scheduledTime.toUtc().toIso8601String(),
         });
