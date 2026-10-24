@@ -66,11 +66,13 @@ if ($r.ReturnValue -ne 0) {
 Write-Host "started detached pid=$($r.ProcessId)"
 
 # Poll health instead of a fixed sleep: returns as soon as the server answers.
+# NOTE: /api/mssql/health is super_admin-only (401 without a token) - always
+# poll the PUBLIC /api/health first, then /api/ready (DB reachability).
 $deadline = (Get-Date).AddSeconds(15)
 $ok = $false
 while ((Get-Date) -lt $deadline) {
     try {
-        $resp = Invoke-WebRequest -Uri "http://localhost:$Port/api/mssql/health" -UseBasicParsing -TimeoutSec 2
+        $resp = Invoke-WebRequest -Uri "http://localhost:$Port/api/health" -UseBasicParsing -TimeoutSec 2
         if ($resp.StatusCode -eq 200) {
             $ok = $true
             break
@@ -82,6 +84,13 @@ while ((Get-Date) -lt $deadline) {
 if ($ok) {
     $ms = [int]((Get-Date) - $script:startedAt).TotalMilliseconds
     Write-Host "health: HTTP $($resp.StatusCode) $($resp.Content) (ready in ${ms}ms)"
+    # DB check - server already answers, so a slow/failing DB is a warning only.
+    try {
+        $ready = Invoke-WebRequest -Uri "http://localhost:$Port/api/ready" -UseBasicParsing -TimeoutSec 3
+        Write-Host "ready:  HTTP $($ready.StatusCode) $($ready.Content)"
+    } catch {
+        Write-Warning "ready: /api/ready failed (DB unreachable?) - server is up but DB calls will fail"
+    }
 } else {
     Write-Warning "server not responding after 15s"
     if (Test-Path $err) { Get-Content $err -Tail 10 }
