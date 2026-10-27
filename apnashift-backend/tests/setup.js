@@ -31,6 +31,9 @@ process.env.BCRYPT_ROUNDS ??= '4';
 // keys, so test values win over .env). Needed for MSSQL_* on local dev.
 const require = createRequire(import.meta.url);
 require('dotenv').config();
+// FCM creds from .env must NEVER activate in tests (no real Admin SDK/network).
+delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
+for (const k of ['FCM_PROJECT_ID', 'FCM_CLIENT_EMAIL', 'FCM_PRIVATE_KEY']) delete process.env[k];
 
 // Test DB mode (permanent rule: ApnaShift is MSSQL ONLY):
 // 1. MSSQL creds present (local .env) -> mssql driver against the test

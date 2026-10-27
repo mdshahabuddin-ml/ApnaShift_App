@@ -478,6 +478,7 @@ class _TripsTabState extends State<_TripsTab> {
       }
       otp = controller.text.trim();
       if (otp.length != 6 || int.tryParse(otp) == null) {
+        if (!mounted) return; // widget gone while dialog was open
         ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Please enter a valid 6-digit code.')));
         return;

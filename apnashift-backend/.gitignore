@@ -5,3 +5,15 @@ node_modules/
 coverage/
 *.log
 .DS_Store
+
+# Legacy orphan — superseded by driver-login/dashboard/register, nothing
+# links to it, and its Delivered button can't do the delivery OTP.
+# Re-add with: git add -f public/driver.html
+public/driver.html
+
+# Firebase/Google service-account keys — NEVER commit.
+*firebase-adminsdk*.json
+serviceAccountKey.json
+service-account*.json
+*.pem
+*.p12

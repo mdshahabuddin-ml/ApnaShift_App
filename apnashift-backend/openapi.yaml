@@ -379,10 +379,15 @@ paths:
   /api/bookings/{id}:
     get:
       summary: Own booking by id (others get 404)
+      description: >-
+        When status is in_transit the response also carries delivery_otp —
+        the 6-digit code the customer must share with the driver at drop.
+        The code is minted on read (and re-minted when expired / attempts
+        used up); it is never included in lists or driver responses.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
-        '200': { description: OK }
+        '200': { description: 'OK (booking; in_transit adds delivery_otp: "123456")' }
         '404': { description: not_found }
   /api/bookings/{id}/cancel:
     patch:
@@ -456,6 +461,11 @@ paths:
   /api/driver/bookings/{id}/status:
     patch:
       summary: Advance status (accepted→arrived→in_transit→delivered; delivered sets delivered_at)
+      description: >-
+        status=delivered requires the customer's 6-digit delivery code in
+        otp; verified inside the transaction (a wrong code records an
+        attempt but never half-applies). Codes come from
+        GET /api/bookings/{id} while in_transit.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
@@ -467,8 +477,14 @@ paths:
               required: [status]
               properties:
                 status: { type: string, enum: [arrived, in_transit, delivered] }
+                otp:
+                  type: string
+                  pattern: '^[0-9]{6}$'
+                  example: '483920'
+                  description: Required when status=delivered (ignored otherwise)
       responses:
         '200': { description: Updated }
+        '400': { description: delivery_otp_required / otp_invalid (attempt counted) / otp_expired / otp_locked (5 failed attempts — customer re-read re-mints) }
         '409': { description: invalid_transition }
   /api/driver/bookings:
     get:
@@ -1205,3 +1221,224 @@ paths:
         '200': { description: OK }
         '404': { description: not_found }
         '409': { description: not_disputed }
+  # ---- Live feeds (SSE) ----
+  /api/admin/bookings/stream:
+    get:
+      summary: Live booking feed for the admin dashboard (SSE)
+      responses:
+        '200': { description: "text/event-stream — booking events + comment heartbeat (': ping')" }
+  /api/driver/bookings/stream:
+    get:
+      summary: Live pending-booking feed for the driver's vehicle (SSE)
+      responses:
+        '200': { description: 'text/event-stream — event: ready first (vehicle_type), then booking events' }
+        '403': { description: driver_unverified }
+  # ---- Driver ----
+  /api/driver/bookings/{id}/decline:
+    post:
+      summary: Decline a pending booking of own vehicle (recorded in driver_declines)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: 'ok, declined: true' }
+        '404': { description: not_found (missing, or different vehicle_type) }
+        '409': { description: already_accepted (not pending) / already_declined (double-tap) }
+  /api/driver/settlements:
+    get:
+      summary: Own settlement payouts, paginated (driver)
+      parameters:
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, default: 20, maximum: 100 } }
+      responses:
+        '200': { description: 'OK — settlements[] (amount_rs, method, settled_at, settlement_period week window) + total' }
+  # ---- MSSQL ----
+  /api/mssql/health:
+    get:
+      summary: MSSQL connectivity probe — SELECT @@SERVERNAME + user-table count (never touches PostgreSQL, never leaks secrets)
+      responses:
+        '200': { description: ok (target + user table count) }
+        '403': { description: forbidden (non super_admin) }
+        '503': { description: mssql_not_configured / mssql_unreachable (reason only) }
+  # ---- Announcements + maintenance (public feed / super_admin CRUD) ----
+  /api/announcements/active:
+    get:
+      summary: Public active feed — running announcements + maintenance state (no auth)
+      security: []
+      parameters:
+        - { name: audience, in: query, schema: { type: string, enum: [user, driver] } }
+      responses:
+        '200': { description: 'OK — served_at, maintenance { blocked, message, until }, items[]; clients poll this for maintenance_mode' }
+  /api/announcements:
+    get:
+      summary: List announcements (super_admin, paginated)
+      parameters:
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, default: 20, maximum: 50 } }
+        - { name: status, in: query, schema: { type: string, enum: [draft, published, deactivated] } }
+        - { name: audience, in: query, schema: { type: string, enum: [all, users, drivers] } }
+      responses:
+        '200': { description: OK }
+        '403': { description: forbidden (non super_admin) }
+    post:
+      summary: Create announcement (super_admin) — times MUST be ISO-8601 with explicit offset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, body, severity, audience]
+              properties:
+                title: { type: string, maxLength: 200 }
+                body: { type: string, maxLength: 4000 }
+                severity: { type: string, enum: [info, warning, critical, maintenance] }
+                audience: { type: string, enum: [all, users, drivers] }
+                start_at: { type: string, format: date-time, example: '2026-10-27T18:00:00+05:30' }
+                end_at: { type: string, format: date-time }
+                timezone: { type: string, example: Asia/Kolkata }
+                show_banner: { type: boolean }
+                maintenance_mode:
+                  type: boolean
+                  description: While active, blocks POST /api/bookings and driver status writes (409 maintenance_mode)
+                block_message: { type: string, maxLength: 500, description: Required when maintenance_mode=true }
+                push_enabled: { type: boolean }
+                push_title: { type: string, maxLength: 200 }
+                push_body: { type: string, maxLength: 500 }
+                push_scheduled_at: { type: string, format: date-time }
+                notify_before_minutes: { type: integer, minimum: 0, maximum: 10080, description: Auto-schedule push this many minutes before start_at when push_scheduled_at absent }
+                status: { type: string, enum: [draft, published, deactivated], default: draft }
+      responses:
+        '201': { description: Created }
+        '400': { description: validation_failed (bad window, maintenance without block_message) }
+        '403': { description: forbidden }
+  /api/announcements/{id}:
+    get:
+      summary: One announcement (super_admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK }
+        '404': { description: not_found }
+        '403': { description: forbidden }
+    patch:
+      summary: Partial update (super_admin) — every create field optional, cross-checks run against merged state
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: >-
+                Same properties as POST /api/announcements, all optional
+                (plus retry_push: boolean to re-queue a failed push)
+      responses:
+        '200': { description: OK }
+        '400': { description: validation_failed }
+        '404': { description: not_found }
+        '403': { description: forbidden }
+  /api/announcements/{id}/push:
+    get:
+      summary: Push log counts by status for an announcement (super_admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK (counts per status) }
+        '404': { description: not_found }
+  /api/announcements/{id}/push/run:
+    post:
+      summary: Dispatch due announcement pushes immediately (super_admin manual run — scheduler normally does this)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK (fresh announcement + dispatched counts) }
+        '404': { description: not_found }
+  # ---- App releases (public check / super_admin CRUD) ----
+  /api/app-updates/latest:
+    get:
+      summary: Version check for the installed app (public)
+      security: []
+      parameters:
+        - { name: version, in: query, schema: { type: string, example: '1.4.2' }, description: Installed semver; omitted returns state without comparison }
+      responses:
+        '200': { description: 'OK — update_available, latest/min_supported version, priority, mandatory, download url, notes' }
+  /api/app-updates:
+    get:
+      summary: List releases (super_admin, paginated)
+      parameters:
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, default: 20, maximum: 50 } }
+        - { name: status, in: query, schema: { type: string, enum: [draft, published, archived] } }
+      responses:
+        '200': { description: OK }
+        '403': { description: forbidden (non super_admin) }
+    post:
+      summary: Create a release (super_admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, audience, priority, release_notes]
+              properties:
+                version: { type: string, example: 1.5.0, description: semver; min_supported_version must be <= version }
+                build: { type: integer, nullable: true }
+                min_supported_version: { type: string, nullable: true, example: 1.4.0 }
+                mandatory: { type: boolean }
+                audience: { type: string, enum: [all, users, drivers] }
+                priority: { type: string, enum: [low, normal, high] }
+                release_notes: { type: string, maxLength: 8000 }
+                update_url: { type: string, format: uri }
+                status: { type: string, enum: [draft, published, archived], default: draft }
+                push_enabled: { type: boolean }
+                push_title: { type: string, maxLength: 200 }
+                push_body: { type: string, maxLength: 500 }
+                push_scheduled_at: { type: string, format: date-time }
+      responses:
+        '201': { description: Created (published sets published_at) }
+        '400': { description: validation_failed (min_supported_version > version) }
+        '409': { description: version_taken }
+        '403': { description: forbidden }
+  /api/app-updates/{id}:
+    get:
+      summary: One release (super_admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK }
+        '404': { description: not_found }
+        '403': { description: forbidden }
+    patch:
+      summary: Partial update (super_admin) — same fields as POST, all optional (plus retry_push boolean)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Subset of POST /api/app-updates fields (every key optional)
+      responses:
+        '200': { description: OK }
+        '400': { description: validation_failed }
+        '404': { description: not_found }
+        '409': { description: version_taken }
+  /api/app-updates/{id}/push:
+    get:
+      summary: Push log counts by status for a release (super_admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK (counts per status) }
+        '404': { description: not_found }
+  /api/app-updates/{id}/push/run:
+    post:
+      summary: Dispatch due release pushes immediately (super_admin manual run)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK (fresh release + dispatched counts) }
+        '404': { description: not_found }

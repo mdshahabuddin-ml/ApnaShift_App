@@ -1,12 +1,14 @@
-// Super Admin read-only router — NEW FILE, NOT MOUNTED.
+// Super Admin read-only router — MOUNTED at /api/superadmin.
 // ---------------------------------------------------------------------------
-// WIRING NEEDS PERMISSION (existing-file change): mount with ONE line in
-// apnashift-backend/src/app.js:
+// Wiring (live in apnashift-backend/src/app.js): dynamic import inside
+// try/catch, then:
 //
-//   import { superAdminRoutes } from '../../super-admin-module/backend/superAdminRoutes.js';
-//   app.use('/api/superadmin', superAdminRoutes);
+//   if (superAdminRoutes) app.use('/api/superadmin', superAdminRoutes);
 //
-// Do NOT mount without explicit approval (Phase B §9.1).
+// The dynamic import keeps the Docker image working: this folder sits
+// OUTSIDE the docker build context, so production logs
+// 'super-admin module not bundled - /api/superadmin disabled.' and skips
+// the route. Full-repo runs (local/CI tests) mount it.
 //
 // Guarantees:
 // - SELECT only. No INSERT/UPDATE/DELETE anywhere in this file.

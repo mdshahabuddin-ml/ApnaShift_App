@@ -44,5 +44,13 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
+# Gradle build outputs — never commit (these were tracked by mistake).
+/android/**/build/
+*.apk
+*.aab
+
+# Scratch files
+*.dat
+
 # Widget Preview related
 .widget_preview/

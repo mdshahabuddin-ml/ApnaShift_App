@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app } from '../src/app.js';
 import { applyTestSchema, truncateAll, makeTestClient, hasTestDb } from './helpers/db.js';
+import { driverStatus } from './helpers/trip.js';
 
 const HAS_DB = hasTestDb;
 const describeDb = HAS_DB ? describe : describe.skip;
@@ -74,24 +75,21 @@ async function makeBooking(token, over = {}) {
   return res.body.booking;
 }
 
-async function acceptAndDeliver(driverToken, bookingId) {
+async function acceptAndDeliver(userToken, driverToken, bookingId) {
   await request(app)
     .patch(`/api/driver/bookings/${bookingId}/accept`)
     .set('Authorization', `Bearer ${driverToken}`)
     .expect(200);
   for (const st of ['arrived', 'in_transit', 'delivered']) {
-    await request(app)
-      .patch(`/api/driver/bookings/${bookingId}/status`)
-      .set('Authorization', `Bearer ${driverToken}`)
-      .send({ status: st })
-      .expect(200);
+    const r = await driverStatus(driverToken, bookingId, st, userToken);
+    expect(r.status).toBe(200);
   }
 }
 
 // Full flow se deliver karo, phir dates fix karo taaki range deterministic ho.
 async function deliverOn({ userToken, driverToken, vehicle, deliveredAt }) {
   const b = await makeBooking(userToken, { vehicle_type: vehicle });
-  await acceptAndDeliver(driverToken, b.id);
+  await acceptAndDeliver(userToken, driverToken, b.id);
   await client.query('UPDATE bookings SET delivered_at = $1 WHERE id = $2', [deliveredAt, b.id]);
   await client.query('UPDATE payments SET collected_at = $1 WHERE booking_id = $2', [
     deliveredAt,

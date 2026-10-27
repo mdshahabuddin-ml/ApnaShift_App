@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app } from '../src/app.js';
 import { applyTestSchema, truncateAll, makeTestClient, hasTestDb } from './helpers/db.js';
+import { driverStatus } from './helpers/trip.js';
 
 const HAS_DB = hasTestDb;
 const describeDb = HAS_DB ? describe : describe.skip;
@@ -129,11 +130,8 @@ describeDb('offline + missed orders (DB)', () => {
       .set('Authorization', `Bearer ${driver.token}`)
       .expect(200);
     for (const st of ['arrived', 'in_transit', 'delivered']) {
-      await request(app)
-        .patch(`/api/driver/bookings/${bDone.id}/status`)
-        .set('Authorization', `Bearer ${driver.token}`)
-        .send({ status: st })
-        .expect(200);
+      const r = await driverStatus(driver.token, bDone.id, st, user.token);
+      expect(r.status).toBe(200);
     }
 
     const after = await list();

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app } from '../src/app.js';
 import { applyTestSchema, truncateAll, makeTestClient, hasTestDb } from './helpers/db.js';
+import { driverStatus } from './helpers/trip.js';
 
 const HAS_DB = hasTestDb;
 const describeDb = HAS_DB ? describe : describe.skip;
@@ -242,11 +243,8 @@ describeDb('customer cancellation (DB)', () => {
         ['arrived', 'in_transit', 'delivered'].indexOf(target) + 1,
       );
       for (const st of path) {
-        await request(app)
-          .patch(`/api/driver/bookings/${b.id}/status`)
-          .set('Authorization', `Bearer ${driver.token}`)
-          .send({ status: st })
-          .expect(200);
+        const r = await driverStatus(driver.token, b.id, st, user.token);
+        expect(r.status).toBe(200);
       }
       const r = await cancel(user.token, b.id, { reason: 'changed_plan' });
       expect(r.status).toBe(409);

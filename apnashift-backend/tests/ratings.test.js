@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app } from '../src/app.js';
 import { applyTestSchema, truncateAll, makeTestClient, hasTestDb } from './helpers/db.js';
+import { driverStatus } from './helpers/trip.js';
 
 const HAS_DB = hasTestDb;
 const describeDb = HAS_DB ? describe : describe.skip;
@@ -64,11 +65,12 @@ async function makeBooking(token) {
   return res.body.booking;
 }
 
-async function deliverBooking(driverToken, bookingId) {
+async function deliverBooking(userToken, driverToken, bookingId) {
   const h = { Authorization: `Bearer ${driverToken}` };
   await request(app).patch(`/api/driver/bookings/${bookingId}/accept`).set(h).expect(200);
   for (const s of ['arrived', 'in_transit', 'delivered']) {
-    await request(app).patch(`/api/driver/bookings/${bookingId}/status`).set(h).send({ status: s }).expect(200);
+    const r = await driverStatus(driverToken, bookingId, s, userToken);
+    expect(r.status).toBe(200);
   }
 }
 
@@ -124,7 +126,7 @@ describeDb('ratings (DB)', () => {
     const { token } = await makeUser(nextPhone());
     const d = await makeDriver(nextPhone());
     const booking = await makeBooking(token);
-    await deliverBooking(d.token, booking.id);
+    await deliverBooking(token, d.token, booking.id);
 
     expect((await rate(token, booking.id, 5, 'badhaiya')).status).toBe(201);
     const dup = await rate(token, booking.id, 4);
@@ -138,8 +140,8 @@ describeDb('ratings (DB)', () => {
     const d = await makeDriver(nextPhone());
     const b1 = await makeBooking(u1.token);
     const b2 = await makeBooking(u2.token);
-    await deliverBooking(d.token, b1.id);
-    await deliverBooking(d.token, b2.id);
+    await deliverBooking(u1.token, d.token, b1.id);
+    await deliverBooking(u2.token, d.token, b2.id);
     await rate(u1.token, b1.id, 5, 'bahut badhiya');
     await rate(u2.token, b2.id, 3, 'theek thaak');
 
@@ -168,7 +170,7 @@ describeDb('ratings (DB)', () => {
     for (let i = 0; i < 5; i++) {
       const u = await makeUser(nextPhone());
       const b = await makeBooking(u.token);
-      await deliverBooking(d.token, b.id);
+    await deliverBooking(u.token, d.token, b.id);
       expect((await rate(u.token, b.id, 2)).status).toBe(201);
     }
     let list = await flagged();
@@ -185,7 +187,7 @@ describeDb('ratings (DB)', () => {
     for (let i = 0; i < 5; i++) {
       const u = await makeUser(nextPhone());
       const b = await makeBooking(u.token);
-      await deliverBooking(d.token, b.id);
+    await deliverBooking(u.token, d.token, b.id);
       expect((await rate(u.token, b.id, 5)).status).toBe(201);
     }
     list = await flagged();
@@ -196,7 +198,7 @@ describeDb('ratings (DB)', () => {
     const u = await makeUser(nextPhone());
     const d = await makeDriver(nextPhone());
     const b = await makeBooking(u.token);
-    await deliverBooking(d.token, b.id);
+    await deliverBooking(u.token, d.token, b.id);
     await rate(u.token, b.id, 5, 'time par aaya');
 
     const res = await request(app).get(`/api/drivers/${d.user.id}/ratings`);
@@ -211,7 +213,7 @@ describeDb('ratings (DB)', () => {
     const b = await makeUser(nextPhone());
     const d = await makeDriver(nextPhone());
     const booking = await makeBooking(a.token);
-    await deliverBooking(d.token, booking.id);
+    await deliverBooking(a.token, d.token, booking.id);
 
     // Another user's booking.
     expect((await rate(b.token, booking.id, 5)).status).toBe(404);
@@ -242,7 +244,7 @@ describeDb('ratings (DB)', () => {
     const stranger = await makeUser(nextPhone());
     const d = await makeDriver(nextPhone());
     const b = await makeBooking(u.token);
-    await deliverBooking(d.token, b.id);
+    await deliverBooking(u.token, d.token, b.id);
 
     const auth = (t) => ({ Authorization: `Bearer ${t}` });
     const empty = await request(app).get(`/api/bookings/${b.id}/rating`).set(auth(u.token));

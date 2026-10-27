@@ -9,6 +9,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { app } from '../src/app.js';
 import { applyTestSchema, truncateAll, makeTestClient, hasTestDb } from './helpers/db.js';
+import { driverStatus } from './helpers/trip.js';
 
 const HAS_DB = hasTestDb;
 const describeDb = HAS_DB ? describe : describe.skip;
@@ -75,11 +76,12 @@ async function makeBooking(token) {
   return res.body.booking;
 }
 
-async function deliverBooking(driverToken, bookingId) {
+async function deliverBooking(userToken, driverToken, bookingId) {
   const h = { Authorization: `Bearer ${driverToken}` };
   await request(app).patch(`/api/driver/bookings/${bookingId}/accept`).set(h).expect(200);
   for (const s of ['arrived', 'in_transit', 'delivered']) {
-    await request(app).patch(`/api/driver/bookings/${bookingId}/status`).set(h).send({ status: s }).expect(200);
+    const r = await driverStatus(driverToken, bookingId, s, userToken);
+    expect(r.status).toBe(200);
   }
 }
 
@@ -105,7 +107,7 @@ describeDb('fixes 1-4 (DB)', () => {
     let stored = await client.query('SELECT total_trips FROM drivers WHERE id = $1', [d.user.id]);
     expect(Number(stored.rows[0].total_trips)).toBe(0);
 
-    await deliverBooking(d.token, booking.id);
+    await deliverBooking(token, d.token, booking.id);
 
     // Count should be 1 without ratings (008 trigger).
     stored = await client.query('SELECT total_trips, avg_rating FROM drivers WHERE id = $1', [
@@ -119,7 +121,7 @@ describeDb('fixes 1-4 (DB)', () => {
 
     // Second delivered without rating -> 2.
     const booking2 = await makeBooking(token);
-    await deliverBooking(d.token, booking2.id);
+    await deliverBooking(token, d.token, booking2.id);
     stored = await client.query('SELECT total_trips FROM drivers WHERE id = $1', [d.user.id]);
     expect(Number(stored.rows[0].total_trips)).toBe(2);
   });
