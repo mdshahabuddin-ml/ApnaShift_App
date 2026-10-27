@@ -70,6 +70,8 @@
   .pay-box{background:#fff8e2;border:2px dashed var(--navy);border-radius:10px;padding:12px;margin-top:10px}
   .pay-box .upi-big{font-family:"Baloo 2","Comic Sans MS",system-ui,sans-serif;font-weight:800;font-size:1.35rem;color:var(--navy);word-break:break-all;margin:4px 0 8px}
   .pay-box .meta{font-size:.84rem;color:var(--muted);margin:8px 0 0}
+  .otp-box{background:#e6f6ea;border:2px solid var(--green);border-radius:10px;padding:12px;margin-top:10px}
+  .otp-box .otp-big{font-family:"Baloo 2",system-ui,sans-serif;font-weight:800;font-size:1.7rem;letter-spacing:6px;color:#0d5c26;margin:6px 0 8px}
   .dispute-box{margin-top:10px;font-size:.88rem}
   .dispute-box summary{cursor:pointer;font-weight:700;color:var(--navy)}
   .dispute-box input{width:100%;font:inherit;color:var(--ink);background:#fff;border:2px solid var(--border);border-radius:10px;padding:9px 12px;margin-top:8px}
@@ -332,6 +334,17 @@
       : "Last update: — (driver has not shared location yet)";
     bookLine.textContent = "Booking #" + bookingId;
     var h = "";
+    // Delivery OTP — sirf in_transit (API wahi par bhejta hai). Ye wahi code
+    // hai jo customer booking-detail screen par bhi dekhta hai.
+    if(lastBooking && lastBooking.status === "in_transit" && lastBooking.delivery_otp){
+      var otpVal = esc(lastBooking.delivery_otp);
+      h += '<div class="otp-box" aria-label="Delivery verification code">' +
+        "<div><strong>Delivery Verification Code</strong></div>" +
+        '<div class="otp-big">' + otpVal + "</div>" +
+        '<button type="button" class="btn ghost" data-copy-otp="' + otpVal + '">Copy code</button>' +
+        '<p class="meta">Share this code with your driver at drop — the delivery completes only when they enter it.</p>' +
+        "</div>";
+    }
     if(lastDriver){
       h += "<div><strong>Driver:</strong> " + esc(lastDriver.name || "—") + "</div>";
       h += "<div><strong>Vehicle:</strong> " + esc(lastDriver.vehicle_type || "—") + " • " + esc(lastDriver.vehicle_number || "—") + "</div>";
@@ -418,8 +431,8 @@
   }
 
   document.addEventListener("click", function(ev){
-    var copyBtn = ev.target.closest ? ev.target.closest("[data-copy-upi]") : null;
-    if(copyBtn){ copyText(copyBtn.getAttribute("data-copy-upi") || "", copyBtn); return; }
+    var copyBtn = ev.target.closest ? (ev.target.closest("[data-copy-upi]") || ev.target.closest("[data-copy-otp]")) : null;
+    if(copyBtn){ copyText(copyBtn.getAttribute("data-copy-upi") || copyBtn.getAttribute("data-copy-otp") || "", copyBtn); return; }
     var sendBtn = ev.target.closest ? ev.target.closest("[data-dispute-send]") : null;
     if(!sendBtn) return;
     var input = document.querySelector("[data-dispute-reason]");

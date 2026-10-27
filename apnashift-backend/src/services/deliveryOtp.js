@@ -11,7 +11,6 @@
 // pre-migration trip) skips verification — no code ever existed for it.
 import crypto from 'node:crypto';
 import { config } from '../config.js';
-import { query } from '../db.js';
 
 export const DELIVERY_OTP_TTL_MS = 8 * 60 * 60 * 1000; // 8 h (trip-length)
 export const DELIVERY_OTP_MAX_ATTEMPTS = 5;

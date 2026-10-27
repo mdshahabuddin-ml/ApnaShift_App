@@ -325,8 +325,9 @@ driverRoutes.post('/bookings/:id/decline', validateIdParam, maintenanceGate, app
 // snapshot (never live rate, never driver input).
 // Conditional UPDATE still prevents double-advance on races.
 driverRoutes.patch('/bookings/:id/status', validateIdParam, maintenanceGate, appUpdateGate, writeLimiter, async (req, res, next) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     const { status: nextStatus, otp } = parseBody(driverStatusSchema, req.body);
 
     await client.query('BEGIN');
@@ -451,7 +452,7 @@ driverRoutes.patch('/bookings/:id/status', validateIdParam, maintenanceGate, app
     }
     next(err);
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 

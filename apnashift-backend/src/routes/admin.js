@@ -850,8 +850,9 @@ adminRoutes.get('/commission', async (req, res, next) => {
 // snapshot). Per-vehicle fine-tuning stays in PUT /pricing-rules.
 // History + audit in one transaction.
 adminRoutes.put('/commission', async (req, res, next) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     const { pct } = parsePaymentBody(commissionUpdateSchema, req.body);
     await client.query('BEGIN');
     const cur = await client.query(`SELECT value FROM platform_settings WHERE key = 'commission' FOR UPDATE`);
@@ -881,7 +882,7 @@ adminRoutes.put('/commission', async (req, res, next) => {
     }
     next(err);
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 
@@ -1096,8 +1097,9 @@ adminRoutes.get('/settlements', async (req, res, next) => {
 // Guards: driver must exist (404), amount>0 (400), amount<=outstanding (409).
 // FIFO-allocates across oldest owed payments in one transaction + audit.
 adminRoutes.post('/settlements', async (req, res, next) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     const { driver_id, amount_rs, method, reference_no, notes, settled_at } = parsePaymentBody(
       settlementCreateSchema,
       req.body,
@@ -1141,7 +1143,7 @@ adminRoutes.post('/settlements', async (req, res, next) => {
     }
     next(err);
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 
@@ -1152,8 +1154,9 @@ adminRoutes.post('/settlements', async (req, res, next) => {
 // Guards: driver must exist (404), amount>0 (400), amount<=due (409 —
 // negative due impossible: guard + GREATEST + CHECK constraint).
 adminRoutes.post('/drivers/:id/settle-commission', validateIdParam, async (req, res, next) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     const { amount_rs, note, method, reference_no } = parsePaymentBody(
       settleCommissionSchema,
       req.body,
@@ -1200,7 +1203,7 @@ adminRoutes.post('/drivers/:id/settle-commission', validateIdParam, async (req, 
     }
     next(err);
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 
@@ -1241,8 +1244,9 @@ adminRoutes.get('/drivers/commission-summary', async (req, res, next) => {
 // POST /api/admin/adjustments — append-only correction (admin only).
 // Never edits payments rows; outstanding math picks the deltas up.
 adminRoutes.post('/adjustments', async (req, res, next) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     const { payment_id, commission_delta_paise, earning_delta_paise, reason } = parsePaymentBody(
       adjustmentCreateSchema,
       req.body,
@@ -1281,7 +1285,7 @@ adminRoutes.post('/adjustments', async (req, res, next) => {
     }
     next(err);
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 

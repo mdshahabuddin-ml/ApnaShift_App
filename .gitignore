@@ -2,3 +2,18 @@
 backups/*.dump
 backups/*.dump.zip
 backups/*.dump.gz
+backups/*.sql
+
+# Node
+node_modules/
+
+# Scratch / dev leftovers — never commit.
+apnashift-backend/test_routes.js
+apnashift-backend/x.tablename*
+
+# Firebase/Google service-account keys — NEVER commit.
+*firebase-adminsdk*.json
+serviceAccountKey.json
+service-account*.json
+*.pem
+*.p12
