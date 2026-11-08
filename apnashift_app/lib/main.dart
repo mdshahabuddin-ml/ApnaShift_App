@@ -26,11 +26,18 @@ import 'util/error_reporter.dart';
 import 'widgets/callback_popup.dart';
 
 Future<void> _initializeFirebase() async {
-  await Firebase.initializeApp();
-  await FCMService().initialize();
+  try {
+    await Firebase.initializeApp();
+    await FCMService().initialize();
+  } catch (_) {
+    // Firebase/FCM is best-effort — a failure must never block runApp().
+  }
 }
 
 void main() {
+  // Firebase.initializeApp (pigeon) reaches ServicesBinding before runApp —
+  // without this the zone guard swallows the error and the app stays black.
+  WidgetsFlutterBinding.ensureInitialized();
   runZonedGuarded(() async {
     await _initializeFirebase();
     ErrorReporter.init();

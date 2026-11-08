@@ -44,8 +44,15 @@ let fkMetaCache = null;
 async function ensureMssqlSchema() {
   // Schema is fully guarded (IF NOT EXISTS / OBJECT_ID) — run once per process.
   if (schemaChecked) return;
-  const probe = await mssqlQuery('SELECT COUNT(*) AS n FROM sys.tables');
-  if (Number(probe.recordset[0].n) >= 20) {
+  // >=20 tables alone is NOT enough: an older test DB already satisfies that
+  // while missing newer migrations (009-013). Sentinel = table created by the
+  // NEWEST migration file — when you add a migration that creates tables,
+  // bump this name here so stale test DBs get re-migrated.
+  const probe = await mssqlQuery(
+    `SELECT (SELECT COUNT(*) FROM sys.tables) AS n,
+            CASE WHEN OBJECT_ID('notification_templates', 'U') IS NOT NULL THEN 1 ELSE 0 END AS sentinel`,
+  );
+  if (Number(probe.recordset[0].n) >= 20 && Number(probe.recordset[0].sentinel) === 1) {
     schemaChecked = true;
     return;
   }
@@ -255,6 +262,14 @@ export async function truncateAll(client) {
     'driver_declines', 'wa_conversations', 'notifications', 'device_tokens',
     'announcements', 'announcement_push_log',
     'app_releases', 'app_release_push_log',
+    // Control-center tables (db/mssql/009-013) — absent on CI's PG, so the
+    // existence filter below drops them there and truncation still works here.
+    'admin_settings_history', 'admin_settings',
+    'driver_commission_profiles', 'commission_rules',
+    'payout_transactions', 'settlement_approvals',
+    'reconciliation_items', 'payment_reconciliation',
+    'admin_role_members', 'admin_permissions', 'admin_roles',
+    'admin_audit_logs', 'notification_templates',
   ];
   // CI runs vitest against PG where db/mssql/005 was never applied — only
   // TRUNCATE tables that actually exist on this engine (both support

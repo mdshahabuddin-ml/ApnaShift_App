@@ -4,7 +4,7 @@
 // idempotency, mapping, events) stay in the routes.
 import { query } from '../db.js';
 import { buildEstimate } from './pricing.js';
-import { getCommissionPct } from './payments.js';
+import { resolveCommission } from './commissionRules.js';
 import { assertBookingsAllowed } from './announcements.js';
 import { VEHICLE_TO_DB } from '../validation/auth.js';
 
@@ -75,16 +75,13 @@ export async function createBookingRow(
     rates: await ratesFor(vehicleType),
   });
 
-  // CORE RULE: commission snapshot from creation-time pricing_rules —
-  // later rate changes never touch old bookings.
-  const rateRow = await query(
-    'SELECT commission_percent FROM pricing_rules WHERE vehicle_type = $1',
-    [VEHICLE_TO_DB[vehicleType]],
-  );
-  const snapshotPct =
-    rateRow.rowCount > 0 && rateRow.rows[0].commission_percent !== null
-      ? Number(rateRow.rows[0].commission_percent)
-      : await getCommissionPct();
+  // CORE RULE: commission snapshot resolved ONCE at creation time — rules
+  // engine (vehicle/platform rules) > pricing_rules > platform setting.
+  // Later rate changes never touch old bookings. No driver exists yet at
+  // creation, so the driver-profile/rule stages cannot apply here.
+  const snapshotPct = (
+    await resolveCommission({ vehicleTypeDb: VEHICLE_TO_DB[vehicleType] })
+  ).commission_pct;
 
   const inserted = await runQuery(
     `INSERT INTO bookings

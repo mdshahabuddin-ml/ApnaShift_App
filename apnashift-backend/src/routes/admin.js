@@ -12,7 +12,7 @@ import {
   getCommissionPct,
   driverBalance,
   createSettlementTx,
-  bumpCommissionDueTx,
+  adjustPaymentTx,
 } from '../services/payments.js';
 import { toPaise, paiseToRs } from '../services/money.js';
 import {
@@ -20,13 +20,14 @@ import {
   settlementCreateSchema,
   settleCommissionSchema,
   adjustmentCreateSchema,
+  adjustmentListQuerySchema,
   ledgerQuerySchema,
   settlementsQuerySchema,
   parseBody as parsePaymentBody,
   parseQuery as parsePaymentQuery,
 } from '../validation/payments.js';
 import { authLimiter } from '../middleware/authLimiter.js';
-import { requireAuth, requireRole } from '../middleware/auth.js';
+import { requireAuth, requireRole, requirePermission } from '../middleware/auth.js';
 import { config } from '../config.js';
 import { passwordResetSchema } from '../validation/admin.js';
 import { normalizePhone, PHONE_RE } from '../utils/phone.js';
@@ -41,7 +42,8 @@ import {
   parseQuery,
 } from '../validation/admin.js';
 import { pool } from '../db.js';
-import { applyAdjustmentToPeriods } from '../services/settlements.js';
+import { stageApproval, toPublicApproval } from '../services/approvals.js';
+import { settingOrDefault } from '../services/controlCenter.js';
 import { logAuditSafe, logAuditTx } from '../services/audit.js';
 import { queueNotification } from '../services/notifyCenter.js';
 import { validateIdParam } from '../utils/validate.js';
@@ -1241,42 +1243,129 @@ adminRoutes.get('/drivers/commission-summary', async (req, res, next) => {
   }
 });
 
+// GET /api/admin/adjustments — adjustment journal (paginated, optional
+// payment/driver filter). Newest first; deltas are integer paise.
+adminRoutes.get('/adjustments', async (req, res, next) => {
+  try {
+    const { payment_id, driver_id, page, limit } = parsePaymentQuery(
+      adjustmentListQuerySchema,
+      req.query,
+    );
+    const conds = [];
+    const params = [];
+    if (payment_id) {
+      params.push(payment_id);
+      conds.push(`a.payment_id = $${params.length}`);
+    }
+    if (driver_id) {
+      params.push(driver_id);
+      conds.push(`p.driver_id = $${params.length}`);
+    }
+    const where = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
+    const offset = (page - 1) * limit;
+    const [rows, count] = await Promise.all([
+      query(
+        `SELECT a.id, a.payment_id, a.commission_delta_paise, a.earning_delta_paise,
+                a.reason, a.admin_id, a.created_at, p.driver_id, d.name AS driver_name
+           FROM payment_adjustments a
+           JOIN payments p ON p.id = a.payment_id
+           LEFT JOIN drivers d ON d.id = p.driver_id
+           ${where}
+          ORDER BY a.created_at DESC
+          LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+        [...params, limit, offset],
+      ),
+      query(
+        `SELECT COUNT(*) AS n FROM payment_adjustments a
+           JOIN payments p ON p.id = a.payment_id ${where}`,
+        params,
+      ),
+    ]);
+    res.json({
+      ok: true,
+      page,
+      limit,
+      total: Number(count.rows[0].n),
+      items: rows.rows.map((r) => ({
+        id: r.id,
+        payment_id: r.payment_id,
+        commission_delta_paise: Number(r.commission_delta_paise),
+        earning_delta_paise: Number(r.earning_delta_paise),
+        reason: r.reason,
+        admin_id: r.admin_id,
+        created_at: r.created_at,
+        driver_id: r.driver_id,
+        driver_name: r.driver_name,
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // POST /api/admin/adjustments — append-only correction (admin only).
 // Never edits payments rows; outstanding math picks the deltas up.
-adminRoutes.post('/adjustments', async (req, res, next) => {
+// Phase E — approval threshold: |delta| above adjustment.require_approval_
+// above_paise STAGES a maker-checker request instead of applying (0 = never,
+// the default — direct behaviour stays until someone raises the setting).
+// Phase H: requirePermission('adjustment.create') — no-op for tier admins
+// without role grants; enforced once a role is granted (opt-in RBAC).
+adminRoutes.post('/adjustments', requirePermission('adjustment.create'), async (req, res, next) => {
   let client;
   try {
-    client = await pool.connect();
     const { payment_id, commission_delta_paise, earning_delta_paise, reason } = parsePaymentBody(
       adjustmentCreateSchema,
       req.body,
     );
+    const threshold = Number(
+      await settingOrDefault('adjustment.require_approval_above_paise', 0),
+    );
+    const maxAbs = Math.max(Math.abs(commission_delta_paise), Math.abs(earning_delta_paise));
+    if (threshold > 0 && maxAbs > threshold) {
+      const staged = await query('SELECT driver_id FROM payments WHERE id = $1', [payment_id]);
+      if (staged.rowCount === 0) {
+        return res.status(404).json({ ok: false, error: 'not_found' });
+      }
+      const approval = await stageApproval({
+        entityType: 'payment_adjustment',
+        action: 'create',
+        payload: { payment_id, commission_delta_paise, earning_delta_paise, reason },
+        driverId: staged.rows[0].driver_id,
+        requestedBy: req.user.id,
+      });
+      logAuditSafe(req.user.id, 'approval.create', 'settlement_approval', approval.id, {
+        entity_type: 'payment_adjustment',
+        action: 'create',
+        via: 'adjustments_route',
+      });
+      return res
+        .status(201)
+        .json({ ok: true, mode: 'approval', approval: toPublicApproval(approval) });
+    }
+    client = await pool.connect();
     await client.query('BEGIN');
     const payment = await client.query('SELECT id, driver_id FROM payments WHERE id = $1', [payment_id]);
     if (payment.rowCount === 0) {
       await client.query('ROLLBACK');
       return res.status(404).json({ ok: false, error: 'not_found' });
     }
-    // Frozen weeks (PAID/DISPUTED settlement period) reject corrections —
-    // finalized numbers never move silently (409, audit me kuch nahi).
-    await applyAdjustmentToPeriods(client, payment_id, commission_delta_paise, earning_delta_paise);
-    const inserted = await client.query(
-      `INSERT INTO payment_adjustments
-         (payment_id, commission_delta_paise, earning_delta_paise, reason, admin_id)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING id, payment_id, commission_delta_paise, earning_delta_paise, reason, admin_id, created_at`,
-      [payment_id, commission_delta_paise, earning_delta_paise, reason, req.user.id],
-    );
-    // Stored due commission correction ke saath chalta hai (same tx) —
-    // derived outstanding se drift nahi hota.
-    await bumpCommissionDueTx(client, payment.rows[0].driver_id, commission_delta_paise);
+    // Frozen weeks (PAID/DISPUTED settlement period) reject corrections and
+    // the stored due moves in the same tx — both live in adjustPaymentTx now
+    // (shared with the maker-checker approve path, services/approvals.js).
+    const applied = await adjustPaymentTx(client, {
+      paymentId: payment_id,
+      commissionDeltaPaise: commission_delta_paise,
+      earningDeltaPaise: earning_delta_paise,
+      reason,
+      adminId: req.user.id,
+    });
     await client.query('COMMIT');
     await logAuditSafe(req.user.id, 'payment.adjust', 'payment', payment_id, {
       commission_delta_paise,
       earning_delta_paise,
       reason,
     });
-    res.status(201).json({ ok: true, adjustment: inserted.rows[0] });
+    res.status(201).json({ ok: true, mode: 'auto', adjustment: applied.row });
   } catch (err) {
     try {
       await client.query('ROLLBACK');
