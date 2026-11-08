@@ -16,7 +16,7 @@
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">
         <activity
-            android:name=".MainActivity"
+            android:name="com.apnashift.apnashift_app.MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
             android:taskAffinity=""
@@ -45,17 +45,9 @@
         <!-- Keeps the process (and the 5s GPS POST timer) alive while the
              driver backgrounds the app during an active trip. -->
         <service
-            android:name=".LocationShareService"
+            android:name="com.apnashift.apnashift_app.LocationShareService"
             android:exported="false"
             android:foregroundServiceType="location" />
-        <!-- FCM service for push notifications -->
-        <service
-            android:name="io.flutter.plugins.firebasemessaging.FlutterFirebaseMessagingService"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="com.google.firebase.MESSAGING_EVENT"/>
-            </intent-filter>
-        </service>
         <!-- Default notification channel for FCM -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"

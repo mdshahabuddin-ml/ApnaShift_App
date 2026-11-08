@@ -13,6 +13,12 @@ import {
   driverBalance,
 } from '../services/payments.js';
 import { paiseToRs } from '../services/money.js';
+import {
+  pickRule,
+  activeRulesAt,
+  driverOverrideAllowed,
+  driverOverridePct,
+} from '../services/commissionRules.js';
 import { logAuditSafe } from '../services/audit.js';
 import { queueNotification } from '../services/notifyCenter.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
@@ -103,16 +109,29 @@ const BOOKING_COLS = `id, user_id, driver_id, pickup_address, pickup_lat, pickup
   cancel_reason, cancelled_by, cancelled_at, payment_method,
   commission_percent, booking_source, disputed, dispute_reason`;
 
-// Estimates resolve the locked rate: booking snapshot -> vehicle -> global.
+// Estimates resolve the locked rate: driver profile override -> booking
+// snapshot -> rules engine -> vehicle rate -> global. Prefetched once per
+// request (profile + active rules), then applied pure per item — same chain
+// as services/commissionRules.js resolveCommission, so the estimate the
+// driver sees matches what delivery will lock.
 // Snapshot lives on the public booking (set at creation, never rewritten).
-async function estimateResolver() {
+async function estimateResolver(driverId) {
   const { map, fallback } = await vehicleCommissionMap();
+  const [overrideAllowed, rules] = await Promise.all([
+    driverOverrideAllowed(),
+    activeRulesAt(),
+  ]);
+  const profilePct = driverId && overrideAllowed ? await driverOverridePct(driverId) : null;
   return (item) => {
+    if (profilePct !== null) return profilePct;
     if (item.commission_percent !== null && item.commission_percent !== undefined) {
       return Number(item.commission_percent);
     }
     // Public bookings carry API snake_case; rate map keys are DB display form.
-    return map.get(vehicleToDb(item.vehicle_type)) ?? fallback;
+    const vehicleDb = vehicleToDb(item.vehicle_type);
+    const rule = pickRule(rules, { driverId, vehicleTypeDb: vehicleDb });
+    if (rule) return Number(rule.commission_pct);
+    return map.get(vehicleDb) ?? fallback;
   };
 }
 
@@ -212,7 +231,7 @@ driverRoutes.get('/bookings/available', async (req, res, next) => {
     // Pending trips have no payment yet — server-computed estimate
     // (fare + method + commission + earning). Frontend never calculates.
     const bookings = await attachPayments(rows.rows.map(toPublicBooking), 'driver');
-    await attachEstimates(bookings, await estimateResolver());
+    await attachEstimates(bookings, await estimateResolver(req.user.id));
     res.json({
       ok: true,
       page,
@@ -381,10 +400,11 @@ driverRoutes.patch('/bookings/:id/status', validateIdParam, maintenanceGate, app
     let payment = null;
     if (nextStatus === 'delivered') {
       const row = updated.rows[0];
-      // CORE RULE: snapshot (creation) -> vehicle rule -> global. Live rate
-      // ya driver input kabhi nahi. Pre-014 rows me snapshot NULL hota hai.
+      // CORE RULE: driver profile override (switch-on) -> snapshot (creation
+      // lock) -> rules engine -> vehicle -> global. Live rate ya driver input
+      // kabhi nahi. Pre-014 rows me snapshot NULL hota hai.
       const snapshotPct = await resolveBookingCommissionPct(
-        { snapshot: row.commission_percent, vehicleDb: row.vehicle_type },
+        { snapshot: row.commission_percent, vehicleDb: row.vehicle_type, driverId: row.driver_id },
         client.query.bind(client),
       );
       payment = await insertPaymentTx(client, {
@@ -566,7 +586,7 @@ driverRoutes.get('/bookings', async (req, res, next) => {
     ]);
     // Actual payment where delivered; estimate where still active.
     const bookings = await attachPayments(rows.rows.map(toPublicBooking), 'driver');
-    await attachEstimates(bookings, await estimateResolver());
+    await attachEstimates(bookings, await estimateResolver(req.user.id));
     res.json({
       ok: true,
       page,

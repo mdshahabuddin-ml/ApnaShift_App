@@ -4,7 +4,8 @@
 import { query, pool } from '../db.js';
 import { toPaise, paiseToRs, pctToBps, splitFare } from './money.js';
 import { logAuditTx } from './audit.js';
-import { recomputePeriodsForPayments } from './settlements.js';
+import { recomputePeriodsForPayments, applyAdjustmentToPeriods } from './settlements.js';
+import { resolveCommission } from './commissionRules.js';
 
 export const DEFAULT_COMMISSION_PCT = 15.0;
 
@@ -95,9 +96,16 @@ export async function getVehicleCommissionPct(vehicleDb, runner = query) {
   return getCommissionPct(runner);
 }
 
-export async function resolveBookingCommissionPct({ snapshot, vehicleDb }, runner = query) {
-  if (snapshot !== null && snapshot !== undefined) return Number(snapshot);
-  return getVehicleCommissionPct(vehicleDb, runner);
+// Resolve the locked rate for a delivery payment. The full chain lives in
+// services/commissionRules.js: driver profile override (when driverId given)
+// > booking snapshot > rules engine > pricing_rules > platform setting.
+// Returns just the pct — insertPaymentTx takes it as commissionPct.
+export async function resolveBookingCommissionPct({ snapshot, vehicleDb, driverId }, runner = query) {
+  const resolved = await resolveCommission(
+    { snapshot, vehicleTypeDb: vehicleDb, driverId: driverId ?? null },
+    runner,
+  );
+  return resolved.commission_pct;
 }
 
 // { vehicleDb: pct } map for estimate batching (one query per endpoint).
@@ -169,6 +177,34 @@ export async function bumpCommissionDueTx(client, driverId, deltaPaise) {
     'UPDATE drivers SET commission_due = GREATEST(0, commission_due + $2) WHERE id = $1',
     [driverId, paiseToRs(deltaPaise)],
   );
+}
+
+// Shared adjustment core (Phase E) — ONE implementation for both callers:
+// POST /api/admin/adjustments (direct path) and the maker-checker approve
+// apply (services/approvals.js). Frozen weeks (PAID/DISPUTED period) reject
+// with 409 settlement_finalized; commission_due moves in the same tx.
+export async function adjustPaymentTx(
+  client,
+  { paymentId, commissionDeltaPaise, earningDeltaPaise, reason, adminId },
+) {
+  const payment = await client.query('SELECT id, driver_id FROM payments WHERE id = $1', [
+    paymentId,
+  ]);
+  if (payment.rowCount === 0) {
+    const err = new Error('payment_not_found');
+    err.status = 404;
+    throw err;
+  }
+  await applyAdjustmentToPeriods(client, paymentId, commissionDeltaPaise, earningDeltaPaise);
+  const inserted = await client.query(
+    `INSERT INTO payment_adjustments
+       (payment_id, commission_delta_paise, earning_delta_paise, reason, admin_id)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING id, payment_id, commission_delta_paise, earning_delta_paise, reason, admin_id, created_at`,
+    [paymentId, commissionDeltaPaise, earningDeltaPaise, reason, adminId],
+  );
+  await bumpCommissionDueTx(client, payment.rows[0].driver_id, commissionDeltaPaise);
+  return { row: inserted.rows[0], driverId: payment.rows[0].driver_id };
 }
 
 // Driver money summary — derived, never stored (no balance column exists,

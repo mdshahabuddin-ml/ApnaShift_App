@@ -21,6 +21,8 @@ import { mssqlRoutes } from './routes/mssql.js';
 import { notificationsRoutes } from './routes/notifications.js';
 import { announcementsRoutes } from './routes/announcements.js';
 import { appUpdatesRoutes } from './routes/appUpdates.js';
+import { commissionRulesRoutes } from './routes/commissionRules.js';
+import { controlCenterRoutes } from './routes/controlCenter.js';
 // Super-admin panel lives OUTSIDE the docker context (repo-root
 // super-admin-module/), so a static import crashes the production image
 // with ERR_MODULE_NOT_FOUND. Dynamic import + graceful skip: full repo
@@ -119,6 +121,13 @@ export function createApp() {
   app.use('/api/driver', driverBookingRoutes);
   app.use('/api/driver', driverSettlementRoutes);
   app.use('/api/admin', adminSettlementRoutes);
+  // Commission rules engine + driver overrides (control center). MUST mount
+  // after adminRoutes: their blanket auth gate runs first, which keeps
+  // POST /api/admin/login out of this router's own requireAuth gate.
+  app.use('/api/admin', commissionRulesRoutes);
+  // Settlement dashboard + payout calculator (control-center read models).
+  // Same after-adminRoutes rule as above.
+  app.use('/api/admin', controlCenterRoutes);
   app.use('/api/drivers', driversPublicRoutes);
   app.use('/api/enterprise', enterpriseRoutes);
   // Geoapify proxy (maps config + geocode autocomplete + routing).

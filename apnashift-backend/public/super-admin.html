@@ -117,6 +117,13 @@ dialog menu{display:flex;gap:10px;justify-content:flex-end;padding:0;margin:14px
       <button type="button" data-sec="customers">🧑 Customers</button>
       <button type="button" data-sec="drivers">🚚 Drivers</button>
       <button type="button" data-sec="finance">💰 Finance</button>
+      <button type="button" data-sec="settlements">💼 Settlements</button>
+      <button type="button" data-sec="approvals">✅ Approvals</button>
+      <button type="button" data-sec="adjustments">🧾 Adjustments</button>
+      <button type="button" data-sec="commission">🎚️ Commission</button>
+      <button type="button" data-sec="recon">🗄️ Reconciliation</button>
+      <button type="button" data-sec="reports">📑 Reports</button>
+      <button type="button" data-sec="control">⚙️ Control Center</button>
       <button type="button" data-sec="enterprise">🏢 Enterprise</button>
       <button type="button" data-sec="audit">🛡️ Security &amp; Audit</button>
       <button type="button" data-sec="announcements">📣 Announcements</button>
@@ -224,6 +231,200 @@ dialog menu{display:flex;gap:10px;justify-content:flex-end;padding:0;margin:14px
         </div>
         <div id="spOut"></div>
         <div id="spDetail"></div>
+      </div>
+    </section>
+
+    <!-- SETTLEMENTS (Control Center) -->
+    <section class="panel" id="p-settlements" aria-label="Settlements control center">
+      <div class="card">
+        <h2>Control center dashboard</h2>
+        <div class="actions"><button class="btn" type="button" id="csDashGo">Load dashboard</button></div>
+        <div class="cards" id="csDash" style="margin-top:14px"><p class="muted">Live KPIs: collections, outstanding, payout queue, pending approvals, policy settings.</p></div>
+        <div id="csRecent"></div>
+      </div>
+      <div class="card">
+        <h2>Payout calculator &amp; initiate</h2>
+        <div class="row">
+          <div class="field" style="flex:1 1 280px"><label for="csDriver">Driver id *</label><input type="text" id="csDriver" placeholder="uuid"></div>
+          <div class="field"><label for="csAmount">Amount Rs (blank = suggested)</label><input type="number" id="csAmount" min="0" step="0.01" placeholder="suggested"></div>
+          <div class="field"><label for="csMethod">Method</label><select id="csMethod"><option value="upi">upi</option><option value="bank_transfer">bank_transfer</option><option value="cash">cash</option></select></div>
+          <div class="field"><label for="csRef">Reference (optional)</label><input type="text" id="csRef" maxlength="100"></div>
+        </div>
+        <div class="actions">
+          <button class="btn secondary" type="button" id="csCalcGo">Calculate</button>
+          <button class="btn" type="button" id="csPayGo">Initiate payout</button>
+        </div>
+        <div id="csCalc"></div>
+        <p class="muted">Above the auto-approve threshold (or threshold = 0) an initiate call STAGES a maker-checker approval instead of paying — the Approvals section completes it.</p>
+      </div>
+      <div class="card">
+        <h2>Payout queue (by status)</h2>
+        <div id="csQueue"><p class="muted">Load the dashboard to fill this.</p></div>
+      </div>
+    </section>
+
+    <!-- APPROVALS -->
+    <section class="panel" id="p-approvals" aria-label="Approval queue">
+      <div class="card">
+        <h2>Maker-checker queue</h2>
+        <div class="row">
+          <div class="field"><label for="apStatus">Status</label>
+            <select id="apStatus"><option value="pending">pending</option><option value="applied">applied</option><option value="rejected">rejected</option><option value="cancelled">cancelled</option><option value="">All</option></select>
+          </div>
+          <button class="btn" type="button" id="apGo">Load</button>
+        </div>
+        <div id="apOut"><p class="muted">Pending requests wait here for a reviewer (reviewer MUST differ from requester).</p></div>
+        <div class="pager"><button class="btn secondary" type="button" id="apPrev">← Prev</button><span id="apPage"></span><button class="btn secondary" type="button" id="apNext">Next →</button></div>
+        <div id="apDetail"></div>
+      </div>
+      <div class="notice"><strong>How it works:</strong> approve applies the payload in the SAME transaction that flips the status — if the apply fails (e.g. frozen settlement week) the request stays pending. Reject requires a note. The requester can cancel their own pending request; a checker rejects instead.</div>
+    </section>
+
+    <!-- ADJUSTMENTS -->
+    <section class="panel" id="p-adjustments" aria-label="Payment adjustments">
+      <div class="card">
+        <h2>Create adjustment</h2>
+        <div class="row">
+          <div class="field" style="flex:1 1 280px"><label for="ajPay">Payment id *</label><input type="text" id="ajPay" placeholder="uuid"></div>
+          <div class="field"><label for="ajComm">Commission Δ (paise)</label><input type="number" id="ajComm" step="1" value="0"></div>
+          <div class="field"><label for="ajEarn">Earning Δ (paise)</label><input type="number" id="ajEarn" step="1" value="0"></div>
+        </div>
+        <div class="field" style="margin-bottom:10px"><label for="ajReason">Reason * (3–500 chars)</label><textarea id="ajReason" rows="2" maxlength="500"></textarea></div>
+        <div class="actions"><button class="btn" type="button" id="ajSave">Create adjustment</button></div>
+        <p class="muted">Positive/negative integer paise; at least one delta non-zero. Over the approval threshold this stages an approval instead of applying.</p>
+      </div>
+      <div class="card">
+        <h2>Adjustment journal</h2>
+        <div class="row">
+          <div class="field"><label for="ajFPay">Payment id filter</label><input type="text" id="ajFPay" placeholder="uuid"></div>
+          <div class="field"><label for="ajFDrv">Driver id filter</label><input type="text" id="ajFDrv" placeholder="uuid"></div>
+          <button class="btn" type="button" id="ajGo">Load</button>
+        </div>
+        <div id="ajOut"><p class="muted">Newest first — commission/earning deltas in paise with reason + admin.</p></div>
+        <div class="pager"><button class="btn secondary" type="button" id="ajPrev">← Prev</button><span id="ajPage"></span><button class="btn secondary" type="button" id="ajNext">Next →</button></div>
+      </div>
+    </section>
+
+    <!-- COMMISSION -->
+    <section class="panel" id="p-commission" aria-label="Commission rules">
+      <div class="card">
+        <h2>Rules</h2>
+        <div class="row">
+          <div class="field"><label for="cmStatus">Status</label>
+            <select id="cmStatus"><option value="">All</option><option value="active">active</option><option value="inactive">inactive</option><option value="expired">expired</option></select>
+          </div>
+          <div class="field"><label for="cmScope">Scope</label>
+            <select id="cmScope"><option value="">All</option><option value="platform">platform</option><option value="vehicle_type">vehicle_type</option><option value="driver">driver</option></select>
+          </div>
+          <button class="btn" type="button" id="cmGo">Load</button>
+        </div>
+        <div id="cmOut"><p class="muted">Resolution order: driver profile → booking snapshot → specific rules (driver &gt; vehicle_type &gt; platform) → legacy pricing.</p></div>
+        <div class="pager"><button class="btn secondary" type="button" id="cmPrev">← Prev</button><span id="cmPage"></span><button class="btn secondary" type="button" id="cmNext">Next →</button></div>
+      </div>
+      <div class="card">
+        <h2>Create rule</h2>
+        <div class="row">
+          <div class="field" style="flex:1 1 220px"><label for="cmName">Name *</label><input type="text" id="cmName" maxlength="120" placeholder="Diwali surge"></div>
+          <div class="field"><label for="cmNewScope">Scope *</label>
+            <select id="cmNewScope"><option value="platform">platform</option><option value="vehicle_type">vehicle_type</option><option value="driver">driver</option></select>
+          </div>
+          <div class="field" id="cmVehWrap"><label for="cmVeh">Vehicle type</label>
+            <select id="cmVeh"><option value="pickup">pickup</option><option value="mini_truck">mini_truck</option><option value="mini_tractor">mini_tractor</option></select>
+          </div>
+          <div class="field" id="cmDrvWrap" hidden><label for="cmDrvId">Driver id</label><input type="text" id="cmDrvId" placeholder="uuid"></div>
+          <div class="field"><label for="cmPct">Commission % *</label><input type="number" id="cmPct" min="0" max="100" step="0.01" placeholder="15"></div>
+          <div class="field"><label for="cmPrio">Priority</label><input type="number" id="cmPrio" min="0" max="1000" value="100"></div>
+        </div>
+        <div class="field" style="margin-bottom:10px"><label for="cmNotes">Notes (optional)</label><input type="text" id="cmNotes" maxlength="500"></div>
+        <div class="actions"><button class="btn" type="button" id="cmSave">Create rule</button></div>
+      </div>
+      <div class="card">
+        <h2>Driver profile override</h2>
+        <div class="row">
+          <div class="field" style="flex:1 1 260px"><label for="pfDrv">Driver id *</label><input type="text" id="pfDrv" placeholder="uuid"></div>
+          <div class="field"><label for="pfPct">Commission % (blank/null = clear)</label><input type="number" id="pfPct" min="0" max="100" step="0.01"></div>
+          <div class="field"><label for="pfReason">Reason (if changing)</label><input type="text" id="pfReason" maxlength="500" placeholder="min 3 chars"></div>
+          <button class="btn" type="button" id="pfSave">Save profile</button>
+        </div>
+        <p class="muted">Driver profiles beat vehicle/platform rules when <code>commission.allow_driver_override</code> is on (default).</p>
+      </div>
+    </section>
+
+    <!-- RECONCILIATION -->
+    <section class="panel" id="p-recon" aria-label="Payment reconciliation">
+      <div class="card">
+        <h2>New reconciliation run</h2>
+        <div class="row">
+          <div class="field"><label for="rcSource">Source *</label>
+            <select id="rcSource"><option value="manual">manual</option><option value="bank_statement">bank_statement</option><option value="upi_statement">upi_statement</option><option value="gateway_report">gateway_report</option></select>
+          </div>
+          <div class="field"><label for="rcFrom">Period start *</label><input type="date" id="rcFrom"></div>
+          <div class="field"><label for="rcTo">Period end *</label><input type="date" id="rcTo"></div>
+          <div class="field"><label for="rcMethod">Payment method (filter)</label>
+            <select id="rcMethod"><option value="">All</option><option value="cash">cash</option><option value="online">online</option><option value="upi">upi</option></select>
+          </div>
+          <div class="field"><label for="rcTol">Tolerance (paise, blank = setting)</label><input type="number" id="rcTol" min="0" step="1"></div>
+        </div>
+        <div class="field" style="margin-bottom:10px"><label for="rcRows">Statement rows * (JSON array: [{"payment_id":"…","reference":"…","amount_rs":1000}])</label><textarea id="rcRows" rows="4" placeholder='[{"reference":"UPI-123","amount_rs":1000}]'></textarea></div>
+        <div class="actions"><button class="btn" type="button" id="rcCreate">Create run</button></div>
+        <p class="muted">Expected = payments in the period (per payment_method filter); actual = uploaded rows. Rows for payments outside the period become external lines.</p>
+      </div>
+      <div class="card">
+        <h2>Runs</h2>
+        <div class="row">
+          <div class="field"><label for="rcStatus">Status</label>
+            <select id="rcStatus"><option value="">All</option><option>open</option><option>in_review</option><option>matched</option><option>discrepancy</option><option>closed</option></select>
+          </div>
+          <button class="btn" type="button" id="rcGo">Load</button>
+        </div>
+        <div id="rcOut"><p class="muted">Runs compare expected vs actual money; close freezes one.</p></div>
+        <div class="pager"><button class="btn secondary" type="button" id="rcPrev">← Prev</button><span id="rcPage"></span><button class="btn secondary" type="button" id="rcNext">Next →</button></div>
+        <div id="rcDetail"></div>
+      </div>
+    </section>
+
+    <!-- REPORTS -->
+    <section class="panel" id="p-reports" aria-label="Reports and CSV exports">
+      <div class="card">
+        <h2>CSV exports</h2>
+        <div class="row">
+          <div class="field"><label for="rpFrom">From</label><input type="date" id="rpFrom"></div>
+          <div class="field"><label for="rpTo">To</label><input type="date" id="rpTo"></div>
+        </div>
+        <div class="actions">
+          <button class="btn" type="button" data-csv="payments">⬇ Payments ledger</button>
+          <button class="btn secondary" type="button" data-csv="settlements">⬇ Settlements</button>
+          <button class="btn secondary" type="button" data-csv="adjustments">⬇ Adjustments</button>
+          <button class="btn secondary" type="button" data-csv="driver-balances">⬇ Driver balances</button>
+        </div>
+        <div id="rpOut"></div>
+        <p class="muted">Day-inclusive UTC ranges, defaulting to the last 30 days. Exports download through the admin token (fetch → blob), not a plain link. JSON summary stays at <code>GET /api/admin/reports/summary</code> (Finance section).</p>
+      </div>
+    </section>
+
+    <!-- CONTROL CENTER (settings + roles) -->
+    <section class="panel" id="p-control" aria-label="Settings and roles">
+      <div class="card">
+        <h2>Settings</h2>
+        <div class="actions"><button class="btn secondary" type="button" id="stGo">Reload</button></div>
+        <div id="stOut"><p class="muted">Registry defaults with DB overrides; editing writes value + history + audit in one transaction.</p></div>
+      </div>
+      <div class="card">
+        <h2>Roles &amp; permissions</h2>
+        <div id="rlPerms" class="notice">Permission catalog loads here.</div>
+        <div id="rlOut"><p class="muted">Roles are opt-in: a tier admin with NO roles keeps full access; granted roles scope to their permission set. super_admin always passes.</p></div>
+        <div class="row" style="margin-top:14px">
+          <div class="field"><label for="rlName">New role name *</label><input type="text" id="rlName" placeholder="recon_agent" maxlength="40"></div>
+          <div class="field" style="flex:1 1 240px"><label for="rlDesc">Description</label><input type="text" id="rlDesc" maxlength="300"></div>
+          <div class="field"><label for="rlPermsPick">Permissions (comma-separated)</label><input type="text" id="rlPermsPick" placeholder="settings.read, reports.read"></div>
+          <button class="btn" type="button" id="rlCreate">Create role</button>
+        </div>
+        <div class="row">
+          <div class="field"><label for="rlGrantRole">Role id</label><input type="number" id="rlGrantRole" min="1" placeholder="1"></div>
+          <div class="field" style="flex:1 1 260px"><label for="rlGrantAdmin">Admin id</label><input type="text" id="rlGrantAdmin" placeholder="uuid"></div>
+          <button class="btn secondary" type="button" id="rlGrant">Grant role</button>
+          <button class="btn danger" type="button" id="rlRevoke">Revoke role</button>
+        </div>
       </div>
     </section>
 
@@ -428,7 +629,7 @@ function confirmDlg(title,text,needReason,extraLabel){
   });
 }
 // Section router
-var TITLES={overview:["Operations Overview","From the live database — not sample data."],customers:["Customers","Search + authorized actions only."],drivers:["Drivers","Applications, verification, activity."],finance:["Finance","Read-only by default; actions need confirm + reason."],enterprise:["Enterprise Inquiries","Status matches the backend enum."],audit:["Security & Audit","Audit trail + gap documentation."],announcements:["Announcements","Create, schedule, publish, maintenance block — all via the live API." ],appupdates:["App Updates","Release CRUD + publish/archive + push — the app's in-app dialog serves this." ]};
+var TITLES={overview:["Operations Overview","From the live database — not sample data."],customers:["Customers","Search + authorized actions only."],drivers:["Drivers","Applications, verification, activity."],finance:["Finance","Read-only by default; actions need confirm + reason."],settlements:["Settlements","Control-center KPIs, payout calculator, queue — live API."],approvals:["Approvals","Maker-checker queue — approve applies in-tx, reject needs a note."],adjustments:["Adjustments","Journal + create; over-threshold stages an approval."],commission:["Commission","Rules engine (driver > vehicle > platform) + profile overrides."],recon:["Reconciliation","Expected vs actual money per statement upload."],reports:["Reports","CSV exports through the admin token."],control:["Control Center","Settings registry + roles/permissions (opt-in RBAC)."],enterprise:["Enterprise Inquiries","Status matches the backend enum."],audit:["Security & Audit","Audit trail + gap documentation."],announcements:["Announcements","Create, schedule, publish, maintenance block — all via the live API." ],appupdates:["App Updates","Release CRUD + publish/archive + push — the app's in-app dialog serves this." ]};
 document.getElementById("snav").addEventListener("click",function(ev){
   var b=ev.target.closest("[data-sec]");if(!b)return;
   document.querySelectorAll("#snav button").forEach(function(x){x.classList.remove("active");x.removeAttribute("aria-current");});
@@ -465,6 +666,8 @@ function defaultRange(){
   document.getElementById("ovTo").value=iso(to);
   document.getElementById("fiFrom").value=iso(from);
   document.getElementById("fiTo").value=iso(to);
+  document.getElementById("rpFrom").value=iso(from);
+  document.getElementById("rpTo").value=iso(to);
 }
 function statCard(k,v,s){return '<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="s">'+s+'</div></div>';}
 async function loadOverview(){
@@ -1169,7 +1372,531 @@ async function auPushReport(x){
 }
 document.getElementById("auGo").addEventListener("click",loadAppUpdates);
 document.getElementById("auFilter").addEventListener("change",loadAppUpdates);
-var loaders={overview:loadOverview,customers:function(){},drivers:loadDrivers,finance:function(){},enterprise:loadInq,audit:loadAudit,announcements:loadAnnouncements,appupdates:loadAppUpdates};
+// ---------- CONTROL CENTER SECTIONS (Phases C-I endpoints) ----------
+function ccBadge(st){
+  var m={applied:"ok",matched:"ok",resolved:"ok",closed:"info",open:"info",in_review:"warn",
+    discrepancy:"bad",unmatched:"bad",missing_in_actual:"bad",missing_in_expected:"warn",
+    rejected:"bad",submitted:"info",pending_approval:"warn",active:"ok",expired:"info",
+    auto:"ok",approval:"warn",pending:"warn",approved:"ok"};
+  return '<span class="badge '+(m[st]||"")+'">'+esc(st)+'</span>';
+}
+function ccPaise(p){var v=Number(p);return isFinite(v)?inr(v/100):"—";}
+function ccErr(box,err){box.innerHTML='<p class="err">'+esc(err.message)+'</p>';}
+
+// ---------- SETTLEMENTS ----------
+async function loadSettlements(){
+  var box=document.getElementById("csDash");
+  box.innerHTML='<p class="loading">Loading…</p>';
+  try{
+    var d=await api("/api/admin/control-center/dashboard");
+    box.innerHTML=
+      statCard("Gross collected",inr(d.collections.gross_rs),d.collections.payments_count+" payments")
+      +statCard("Commission",inr(d.collections.commission_rs),d.outstanding.drivers_owed+" drivers owed")
+      +statCard("Outstanding",inr(d.outstanding.total_rs),d.outstanding.drivers_clear+" drivers clear")
+      +statCard("Settled",inr(d.settlements.total_rs),d.settlements.count+" settlements")
+      +statCard("Payouts open",String(d.payouts.open_count),"completed "+inr(d.payouts.completed_rs))
+      +statCard("Pending approvals",String(d.approvals.pending),"threshold "+d.settings.auto_approve_threshold_paise+" p")
+      +statCard("Default method",esc(d.settings.default_method),"payout policy");
+    var q='<table class="tbl"><thead><tr><th>Payout status</th><th>Count</th><th>Amount</th></tr></thead><tbody>';
+    var qs=d.payouts.by_status||[];
+    qs.forEach(function(r){q+='<tr><td>'+ccBadge(r.status)+'</td><td>'+r.count+'</td><td>'+inr(r.amount_rs)+'</td></tr>';});
+    if(!qs.length)q+='<tr><td colspan="3" class="muted">No payout transactions yet.</td></tr>';
+    document.getElementById("csQueue").innerHTML=q+'</tbody></table>';
+    var rec='<h2 style="margin-top:16px">Recent settlements</h2><table class="tbl"><thead><tr><th>Driver</th><th>Amount</th><th>Method</th><th>Ref</th><th>When</th></tr></thead><tbody>';
+    var rs=d.settlements.recent||[];
+    rs.forEach(function(s){rec+='<tr><td>'+esc(s.driver_name||s.driver_id)+'</td><td>'+inr(s.amount_rs)+'</td><td>'+esc(s.method)+'</td><td>'+esc(s.reference_no||"—")+'</td><td>'+dt(s.settled_at)+'</td></tr>';});
+    if(!rs.length)rec+='<tr><td colspan="5" class="muted">No settlements yet.</td></tr>';
+    document.getElementById("csRecent").innerHTML=rec+'</tbody></table>';
+  }catch(err){ccErr(box,err);}
+}
+function csPayoutBody(requireAmount){
+  var body={driver_id:document.getElementById("csDriver").value.trim(),
+    method:document.getElementById("csMethod").value};
+  var amt=document.getElementById("csAmount").value;
+  if(amt!=="")body.amount_rs=Number(amt);
+  else if(requireAmount)return null;
+  var ref=document.getElementById("csRef").value.trim();
+  if(ref)body.reference_no=ref;
+  return body;
+}
+document.getElementById("csDashGo").addEventListener("click",loadSettlements);
+document.getElementById("csCalcGo").addEventListener("click",async function(){
+  var out=document.getElementById("csCalc");
+  var body=csPayoutBody(false);
+  if(!body.driver_id){toast("Driver id required");return;}
+  out.innerHTML='<p class="loading">Calculating…</p>';
+  try{
+    var d=await api("/api/admin/control-center/payouts/calculate",{method:"POST",body:JSON.stringify(body)});
+    var c=d.calculator,v=c.validation;
+    out.innerHTML='<div class="detail"><dl>'
+      +'<dt>Driver</dt><dd>'+esc(d.driver.name)+' — '+esc(d.driver.phone)+' ('+esc(d.driver.vehicle_type||"—")+')</dd>'
+      +'<dt>Outstanding balance</dt><dd>'+inr(d.balance.outstanding_rs)+'</dd>'
+      +'<dt>Evaluated amount</dt><dd>'+inr(c.amount_rs)+'</dd>'
+      +'<dt>Within outstanding</dt><dd>'+(v.amount_provided?(v.within_outstanding?"yes":"NO — exceeds by "+inr(v.exceeds_by_rs)):"no explicit amount (suggested shown)")+'</dd>'
+      +'<dt>Approval</dt><dd>'+(c.approval.requires_approval?"stages an approval ("+esc(c.approval.reason)+")":"auto-approves ("+esc(c.approval.reason)+")")+'</dd>'
+      +'</dl></div>';
+  }catch(err){ccErr(out,err);}
+});
+document.getElementById("csPayGo").addEventListener("click",async function(){
+  var btn=this,body=csPayoutBody(true);
+  if(!body){toast("Enter an amount");return;}
+  if(!body.driver_id){toast("Driver id required");return;}
+  btn.disabled=true;
+  try{
+    var d=await api("/api/admin/control-center/payouts",{method:"POST",body:JSON.stringify(body)});
+    if(d.mode==="auto")toast("Payout submitted — "+d.payout.id);
+    else toast("Staged for approval — open Approvals");
+    loadSettlements();
+  }catch(err){toast("Fail: "+err.message);}
+  btn.disabled=false;
+});
+
+// ---------- APPROVALS ----------
+var apPage=1,apLimit=20;
+async function loadApprovals(){
+  var out=document.getElementById("apOut");
+  out.innerHTML='<p class="loading">Loading…</p>';
+  var st=document.getElementById("apStatus").value;
+  try{
+    var qs="?page="+apPage+"&limit="+apLimit+(st?"&status="+encodeURIComponent(st):"");
+    var d=await api("/api/admin/control-center/approvals"+qs);
+    if(!d.items.length){
+      out.innerHTML='<p class="muted">Nothing in this queue.</p>';
+      document.getElementById("apPage").textContent="";
+      return;
+    }
+    var h='<table class="tbl"><thead><tr><th>Created</th><th>Entity</th><th>Action</th><th>Amount</th><th>Status</th><th>Requester</th><th>Actions</th></tr></thead><tbody>';
+    d.items.forEach(function(a){
+      var act="";
+      if(a.status==="pending"){
+        act='<button class="btn secondary" type="button" data-ap-ok="'+esc(a.id)+'">Approve</button> '
+          +'<button class="btn danger" type="button" data-ap-no="'+esc(a.id)+'">Reject</button> '
+          +'<button class="btn secondary" type="button" data-ap-x="'+esc(a.id)+'">Cancel</button>';
+      }
+      h+='<tr><td>'+dt(a.created_at)+'</td><td>'+esc(a.entity_type)+'</td><td>'+esc(a.action)+'</td>'
+        +'<td>'+(a.amount_rs!=null?inr(a.amount_rs):"—")+'</td><td>'+ccBadge(a.status)+'</td>'
+        +'<td class="muted">'+esc((a.requested_by||"").slice(0,8))+'</td><td>'+act+'</td></tr>';
+    });
+    out.innerHTML=h+'</tbody></table>';
+    document.getElementById("apPage").textContent="Page "+d.page+" of "+Math.max(1,Math.ceil(d.total/apLimit))+" ("+d.total+")";
+    out.querySelectorAll("[data-ap-ok]").forEach(function(b){
+      b.addEventListener("click",function(){ccReview(b.getAttribute("data-ap-ok"),"approve");});
+    });
+    out.querySelectorAll("[data-ap-no]").forEach(function(b){
+      b.addEventListener("click",function(){ccReview(b.getAttribute("data-ap-no"),"reject");});
+    });
+    out.querySelectorAll("[data-ap-x]").forEach(function(b){
+      b.addEventListener("click",async function(){
+        var c=await confirmDlg("Cancel request","Withdraw this pending request? The requester can cancel; checkers reject instead.",false);
+        if(!c)return;
+        try{
+          await api("/api/admin/control-center/approvals/"+b.getAttribute("data-ap-x")+"/cancel",{method:"POST",body:"{}"});
+          toast("Cancelled");loadApprovals();
+        }catch(err){toast("Fail: "+err.message);}
+      });
+    });
+  }catch(err){ccErr(out,err);}
+}
+async function ccReview(id,decision){
+  var note="";
+  if(decision==="reject"){
+    var c=await confirmDlg("Reject request","A note (3+ chars) is required and is stored on the request.",true);
+    if(!c)return;
+    note=c.reason;
+  }else{
+    var c2=await confirmDlg("Approve request","Apply this payload now, in the same transaction as the status flip? Optional note.",false,"Note (optional)");
+    if(!c2)return;
+    note=c2.extra;
+  }
+  try{
+    var d=await api("/api/admin/control-center/approvals/"+id+"/review",
+      {method:"POST",body:JSON.stringify({decision:decision,review_note:note||undefined})});
+    toast(decision==="approve"?"Approved — "+(d.result?Object.keys(d.result).join(", "):"applied"):"Rejected");
+    loadApprovals();
+  }catch(err){toast("Fail: "+err.message);}
+}
+document.getElementById("apGo").addEventListener("click",function(){apPage=1;loadApprovals();});
+document.getElementById("apPrev").addEventListener("click",function(){if(apPage>1){apPage--;loadApprovals();}});
+document.getElementById("apNext").addEventListener("click",function(){apPage++;loadApprovals();});
+
+// ---------- ADJUSTMENTS ----------
+var ajPage=1,ajLimit=20;
+async function loadAdjustments(){
+  var out=document.getElementById("ajOut");
+  out.innerHTML='<p class="loading">Loading…</p>';
+  var pid=document.getElementById("ajFPay").value.trim();
+  var did=document.getElementById("ajFDrv").value.trim();
+  try{
+    var qs="?page="+ajPage+"&limit="+ajLimit;
+    if(pid)qs+="&payment_id="+encodeURIComponent(pid);
+    if(did)qs+="&driver_id="+encodeURIComponent(did);
+    var d=await api("/api/admin/adjustments"+qs);
+    if(!d.items.length){
+      out.innerHTML='<p class="muted">No adjustments match.</p>';
+      document.getElementById("ajPage").textContent="";
+      return;
+    }
+    var h='<table class="tbl"><thead><tr><th>Created</th><th>Payment</th><th>Driver</th><th>Commission Δ</th><th>Earning Δ</th><th>Reason</th></tr></thead><tbody>';
+    d.items.forEach(function(a){
+      h+='<tr><td>'+dt(a.created_at)+'</td><td class="muted">'+esc((a.payment_id||"").slice(0,8))+'…</td>'
+        +'<td>'+esc(a.driver_name||"—")+'</td>'
+        +'<td>'+ccPaise(a.commission_delta_paise)+'</td><td>'+ccPaise(a.earning_delta_paise)+'</td>'
+        +'<td>'+esc(a.reason)+'</td></tr>';
+    });
+    out.innerHTML=h+'</tbody></table>';
+    document.getElementById("ajPage").textContent="Page "+d.page+" of "+Math.max(1,Math.ceil(d.total/ajLimit))+" ("+d.total+")";
+  }catch(err){ccErr(out,err);}
+}
+document.getElementById("ajSave").addEventListener("click",async function(){
+  var btn=this;
+  var body={
+    payment_id:document.getElementById("ajPay").value.trim(),
+    commission_delta_paise:Number(document.getElementById("ajComm").value||0),
+    earning_delta_paise:Number(document.getElementById("ajEarn").value||0),
+    reason:document.getElementById("ajReason").value.trim()
+  };
+  if(!body.reason){toast("Reason required (3+ chars)");return;}
+  btn.disabled=true;
+  try{
+    var d=await api("/api/admin/adjustments",{method:"POST",body:JSON.stringify(body)});
+    if(d.mode==="approval")toast("Over threshold — staged as approval");
+    else toast("Applied — adjustment "+(d.adjustment&&d.adjustment.id));
+    loadAdjustments();
+  }catch(err){toast("Fail: "+err.message);}
+  btn.disabled=false;
+});
+document.getElementById("ajGo").addEventListener("click",function(){ajPage=1;loadAdjustments();});
+document.getElementById("ajPrev").addEventListener("click",function(){if(ajPage>1){ajPage--;loadAdjustments();}});
+document.getElementById("ajNext").addEventListener("click",function(){ajPage++;loadAdjustments();});
+
+// ---------- COMMISSION ----------
+var cmPage=1,cmLimit=20;
+async function loadCommission(){
+  var out=document.getElementById("cmOut");
+  out.innerHTML='<p class="loading">Loading…</p>';
+  var st=document.getElementById("cmStatus").value,sc=document.getElementById("cmScope").value;
+  try{
+    var qs="?page="+cmPage+"&limit="+cmLimit;
+    if(st)qs+="&status="+st;
+    if(sc)qs+="&scope="+sc;
+    var d=await api("/api/admin/commission-rules"+qs);
+    if(!d.items.length){
+      out.innerHTML='<p class="muted">No rules match. Platform fallback is the legacy pricing table.</p>';
+      document.getElementById("cmPage").textContent="";
+      return;
+    }
+    var h='<table class="tbl"><thead><tr><th>Name</th><th>Scope</th><th>Vehicle</th><th>Driver</th><th>%</th><th>Priority</th><th>Status</th><th>Window</th><th></th></tr></thead><tbody>';
+    d.items.forEach(function(r){
+      var win=(r.effective_from?dOnly(r.effective_from):"…")+" → "+(r.effective_to?dOnly(r.effective_to):"open");
+      var act='<button class="btn secondary" type="button" data-cm-tg="'+r.id+'" data-cm-st="'+(r.status==="active"?"inactive":"active")+'">'
+        +(r.status==="active"?"Disable":"Enable")+'</button> '
+        +'<button class="btn danger" type="button" data-cm-del="'+r.id+'">Delete</button>';
+      h+='<tr><td>'+esc(r.name)+'</td><td>'+esc(r.scope)+'</td><td>'+esc(r.vehicle_type||"—")+'</td>'
+        +'<td class="muted">'+esc(r.driver_id?r.driver_id.slice(0,8)+"…":"—")+'</td>'
+        +'<td>'+Number(r.commission_pct)+'</td><td>'+Number(r.priority)+'</td><td>'+ccBadge(r.status)+'</td>'
+        +'<td class="muted">'+win+'</td><td>'+act+'</td></tr>';
+    });
+    out.innerHTML=h+'</tbody></table>';
+    document.getElementById("cmPage").textContent="Page "+d.page+" of "+Math.max(1,Math.ceil(d.total/cmLimit))+" ("+d.total+")";
+    out.querySelectorAll("[data-cm-tg]").forEach(function(b){
+      b.addEventListener("click",async function(){
+        var next=b.getAttribute("data-cm-st");
+        var c=await confirmDlg(next==="inactive"?"Disable rule":"Enable rule","Rule #"+b.getAttribute("data-cm-tg")+" → "+next+".",false);
+        if(!c)return;
+        try{
+          await api("/api/admin/commission-rules/"+b.getAttribute("data-cm-tg"),{method:"PATCH",body:JSON.stringify({status:next})});
+          toast("Rule "+next);loadCommission();
+        }catch(err){toast("Fail: "+err.message);}
+      });
+    });
+    out.querySelectorAll("[data-cm-del]").forEach(function(b){
+      b.addEventListener("click",async function(){
+        var c=await confirmDlg("Delete rule","Rule #"+b.getAttribute("data-cm-del")+" is removed permanently. History/audit stay.",true);
+        if(!c)return;
+        try{
+          await api("/api/admin/commission-rules/"+b.getAttribute("data-cm-del"),{method:"DELETE"});
+          toast("Deleted");loadCommission();
+        }catch(err){toast("Fail: "+err.message);}
+      });
+    });
+  }catch(err){ccErr(out,err);}
+}
+document.getElementById("cmNewScope").addEventListener("change",function(){
+  document.getElementById("cmVehWrap").hidden=this.value!=="vehicle_type";
+  document.getElementById("cmDrvWrap").hidden=this.value!=="driver";
+});
+document.getElementById("cmSave").addEventListener("click",async function(){
+  var btn=this,scope=document.getElementById("cmNewScope").value;
+  var pctRaw=document.getElementById("cmPct").value;
+  if(pctRaw===""||!isFinite(Number(pctRaw))){toast("Enter a commission %");return;}
+  var body={
+    name:document.getElementById("cmName").value.trim(),
+    scope:scope,
+    commission_pct:Number(pctRaw),
+    priority:Number(document.getElementById("cmPrio").value||100)
+  };
+  if(scope==="vehicle_type")body.vehicle_type=document.getElementById("cmVeh").value;
+  if(scope==="driver")body.driver_id=document.getElementById("cmDrvId").value.trim();
+  var notes=document.getElementById("cmNotes").value.trim();
+  if(notes)body.notes=notes;
+  btn.disabled=true;
+  try{
+    await api("/api/admin/commission-rules",{method:"POST",body:JSON.stringify(body)});
+    toast("Rule created");loadCommission();
+  }catch(err){toast("Fail: "+err.message);}
+  btn.disabled=false;
+});
+document.getElementById("pfSave").addEventListener("click",async function(){
+  var did=document.getElementById("pfDrv").value.trim();
+  var pctRaw=document.getElementById("pfPct").value;
+  var reason=document.getElementById("pfReason").value.trim();
+  if(!did){toast("Driver id required");return;}
+  var body={commission_pct:pctRaw===""?null:Number(pctRaw)};
+  if(reason)body.reason=reason;
+  try{
+    await api("/api/admin/driver-commission-profiles/"+encodeURIComponent(did),{method:"PUT",body:JSON.stringify(body)});
+    toast("Profile saved");
+  }catch(err){toast("Fail: "+err.message);}
+});
+document.getElementById("cmGo").addEventListener("click",function(){cmPage=1;loadCommission();});
+document.getElementById("cmPrev").addEventListener("click",function(){if(cmPage>1){cmPage--;loadCommission();}});
+document.getElementById("cmNext").addEventListener("click",function(){cmPage++;loadCommission();});
+
+// ---------- RECONCILIATION ----------
+var rcPage=1,rcLimit=20,rcCurrent=null;
+async function loadRecon(){
+  var out=document.getElementById("rcOut");
+  out.innerHTML='<p class="loading">Loading…</p>';
+  var st=document.getElementById("rcStatus").value;
+  try{
+    var qs="?page="+rcPage+"&limit="+rcLimit+(st?"&status="+st:"");
+    var d=await api("/api/admin/control-center/reconciliation"+qs);
+    if(!d.items.length){
+      out.innerHTML='<p class="muted">No runs yet — upload a statement above.</p>';
+      document.getElementById("rcPage").textContent="";
+      return;
+    }
+    var h='<table class="tbl"><thead><tr><th>Period</th><th>Source</th><th>Status</th><th>Expected</th><th>Actual</th><th>Variance</th><th>Tolerance</th><th></th></tr></thead><tbody>';
+    d.items.forEach(function(r){
+      h+='<tr><td>'+esc(r.period_start)+' → '+esc(r.period_end)+'</td><td>'+esc(r.source)+'</td>'
+        +'<td>'+ccBadge(r.status)+'</td><td>'+ccPaise(r.expected_paise)+'</td><td>'+ccPaise(r.actual_paise)+'</td>'
+        +'<td>'+ccPaise(r.variance_paise)+'</td><td>'+ccPaise(r.tolerance_paise)+'</td>'
+        +'<td><button class="btn secondary" type="button" data-rc-id="'+esc(r.id)+'">Detail</button> '
+        +(r.status!=="closed"?'<button class="btn danger" type="button" data-rc-close="'+esc(r.id)+'">Close</button>':"")+'</td></tr>';
+    });
+    out.innerHTML=h+'</tbody></table>';
+    document.getElementById("rcPage").textContent="Page "+d.page+" of "+Math.max(1,Math.ceil(d.total/rcLimit))+" ("+d.total+")";
+    out.querySelectorAll("[data-rc-id]").forEach(function(b){
+      b.addEventListener("click",function(){rcDetail(b.getAttribute("data-rc-id"));});
+    });
+    out.querySelectorAll("[data-rc-close]").forEach(function(b){
+      b.addEventListener("click",async function(){
+        var c=await confirmDlg("Close run","Freeze this run — no further item resolution.",true);
+        if(!c)return;
+        try{
+          await api("/api/admin/control-center/reconciliation/"+b.getAttribute("data-rc-close")+"/close",{method:"POST",body:JSON.stringify({notes:c.reason})});
+          toast("Closed");loadRecon();
+        }catch(err){toast("Fail: "+err.message);}
+      });
+    });
+  }catch(err){ccErr(out,err);}
+}
+async function rcDetail(id){
+  var box=document.getElementById("rcDetail");
+  box.innerHTML='<p class="loading">Loading run…</p>';
+  try{
+    var run=await api("/api/admin/control-center/reconciliation/"+id);
+    var items=await api("/api/admin/control-center/reconciliation/"+id+"/items?limit=100");
+    rcCurrent=run.run;
+    var counts=run.item_counts||{};
+    var ch='<div class="detail"><h3>Run '+esc(run.run.id.slice(0,8))+'… — '+ccBadge(run.run.status)+'</h3><dl>'
+      +'<dt>Period</dt><dd>'+esc(run.run.period_start)+' → '+esc(run.run.period_end)+' ('+esc(run.run.source)+')</dd>'
+      +'<dt>Expected / actual / variance</dt><dd>'+ccPaise(run.run.expected_paise)+' / '+ccPaise(run.run.actual_paise)+' / '+ccPaise(run.run.variance_paise)+'</dd>'
+      +'<dt>Item counts</dt><dd>'+(Object.keys(counts).map(function(k){return k+"="+counts[k];}).join(", ")||"—")+'</dd>'
+      +(run.run.notes?'<dt>Notes</dt><dd>'+esc(run.run.notes)+'</dd>':"")
+      +'</dl>';
+    var ih='<table class="tbl"><thead><tr><th>Status</th><th>Payment</th><th>Ref note</th><th>Expected</th><th>Actual</th><th>Variance</th><th></th></tr></thead><tbody>';
+    (items.items||[]).forEach(function(it){
+      var act=(it.status==="unmatched"||it.status==="missing_in_actual"||it.status==="missing_in_expected")
+        && run.run.status!=="closed"
+        ?'<button class="btn secondary" type="button" data-rc-res="'+esc(it.id)+'">Resolve</button>':"";
+      ih+='<tr><td>'+ccBadge(it.status)+'</td><td class="muted">'+(it.payment_id?esc(it.payment_id.slice(0,8))+"…":"—")+'</td>'
+        +'<td>'+esc(it.ref_note||"—")+'</td><td>'+ccPaise(it.expected_paise)+'</td><td>'+ccPaise(it.actual_paise)+'</td>'
+        +'<td>'+ccPaise(it.variance_paise)+'</td><td>'+act+'</td></tr>';
+    });
+    if(!(items.items||[]).length)ih+='<tr><td colspan="7" class="muted">No items.</td></tr>';
+    box.innerHTML=ch+ih+'</tbody></table></div>';
+    box.querySelectorAll("[data-rc-res]").forEach(function(b){
+      b.addEventListener("click",async function(){
+        var c=await confirmDlg("Resolve item","Resolution note (3+ chars) is stored on the item.",true);
+        if(!c)return;
+        try{
+          await api("/api/admin/control-center/reconciliation/"+id+"/items/"+b.getAttribute("data-rc-res")+"/resolve",
+            {method:"POST",body:JSON.stringify({notes:c.reason})});
+          toast("Resolved");rcDetail(id);
+        }catch(err){toast("Fail: "+err.message);}
+      });
+    });
+  }catch(err){ccErr(box,err);}
+}
+document.getElementById("rcCreate").addEventListener("click",async function(){
+  var btn=this;
+  var rows;
+  try{rows=JSON.parse(document.getElementById("rcRows").value);}
+  catch(e){toast("rows is not valid JSON");return;}
+  if(!Array.isArray(rows)||!rows.length){toast("rows must be a non-empty JSON array");return;}
+  var body={
+    source:document.getElementById("rcSource").value,
+    period_start:document.getElementById("rcFrom").value,
+    period_end:document.getElementById("rcTo").value,
+    rows:rows
+  };
+  var m=document.getElementById("rcMethod").value;if(m)body.payment_method=m;
+  var tol=document.getElementById("rcTol").value;if(tol!=="")body.tolerance_paise=Number(tol);
+  btn.disabled=true;
+  try{
+    var d=await api("/api/admin/control-center/reconciliation",{method:"POST",body:JSON.stringify(body)});
+    toast("Run created — "+d.items_created+" items ("+d.run.status+")");
+    loadRecon();
+  }catch(err){toast("Fail: "+err.message);}
+  btn.disabled=false;
+});
+document.getElementById("rcGo").addEventListener("click",function(){rcPage=1;loadRecon();});
+document.getElementById("rcPrev").addEventListener("click",function(){if(rcPage>1){rcPage--;loadRecon();}});
+document.getElementById("rcNext").addEventListener("click",function(){rcPage++;loadRecon();});
+
+// ---------- REPORTS (CSV via fetch+blob — links can't send the Bearer) ----------
+async function ccDownloadCsv(name){
+  var out=document.getElementById("rpOut");
+  var from=document.getElementById("rpFrom").value,to=document.getElementById("rpTo").value;
+  var url=API+"/api/admin/control-center/reports/"+name+".csv";
+  var qs=[];if(from)qs.push("from="+from);if(to)qs.push("to="+to);
+  if(qs.length)url+="?"+qs.join("&");
+  out.innerHTML='<p class="loading">Preparing '+esc(name)+'…</p>';
+  try{
+    var res=await fetch(url,{headers:{"Authorization":"Bearer "+token()}});
+    if(!res.ok){
+      var e=null;try{e=await res.json();}catch(x){}
+      throw new Error((e&&e.error)||("http_"+res.status));
+    }
+    var blob=await res.blob();
+    var cd=res.headers.get("content-disposition")||"";
+    var m=/filename="([^"]+)"/.exec(cd);
+    var a=document.createElement("a");
+    a.href=URL.createObjectURL(blob);
+    a.download=m?m[1]:name+".csv";
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(function(){URL.revokeObjectURL(a.href);},5000);
+    out.innerHTML='<p class="muted">Downloaded <strong>'+esc(a.download)+'</strong>.</p>';
+  }catch(err){ccOutErr(err);}
+}
+function ccOutErr(err){document.getElementById("rpOut").innerHTML='<p class="err">'+esc(err.message)+'</p>';}
+document.querySelectorAll("[data-csv]").forEach(function(b){
+  b.addEventListener("click",function(){ccDownloadCsv(b.getAttribute("data-csv"));});
+});
+
+// ---------- CONTROL CENTER (settings + roles) ----------
+async function loadControl(){
+  var so=document.getElementById("stOut");
+  so.innerHTML='<p class="loading">Loading settings…</p>';
+  try{
+    var s=await api("/api/admin/control-center/settings");
+    var h='<table class="tbl"><thead><tr><th>Key</th><th>Value</th><th>Type</th><th>Category</th><th>Source</th><th></th></tr></thead><tbody>';
+    s.items.forEach(function(x){
+      h+='<tr><td><code>'+esc(x.key)+'</code></td><td>'+esc(String(x.value))+'</td><td>'+esc(x.type)+'</td>'
+        +'<td>'+esc(x.category)+'</td>'
+        +'<td>'+(x.overridden?'<span class="badge warn">override</span> '+dt(x.updated_at):'<span class="muted">registry default</span>')+'</td>'
+        +'<td><button class="btn secondary" type="button" data-st-k="'+esc(x.key)+'" data-st-t="'+esc(x.type)+'">Edit</button></td></tr>';
+    });
+    so.innerHTML=h+'</tbody></table>';
+    so.querySelectorAll("[data-st-k]").forEach(function(b){
+      b.addEventListener("click",async function(){
+        var key=b.getAttribute("data-st-k"),type=b.getAttribute("data-st-t");
+        var c=await confirmDlg("Edit setting",key+" — enter the new value ("+type+").",false,"New value ("+type+")");
+        if(!c||c.extra==="")return;
+        var v=c.extra;
+        if(type==="number"){
+          v=Number(v);
+          if(!isFinite(v)){toast("Value must be a number");return;}
+        }else if(type==="boolean"){
+          if(v!=="true"&&v!=="false"){toast("Value must be true or false");return;}
+          v=(v==="true");
+        }
+        try{
+          await api("/api/admin/control-center/settings/"+encodeURIComponent(key),{method:"PUT",body:JSON.stringify({value:v})});
+          toast("Saved "+key);loadControl();
+        }catch(err){toast("Fail: "+err.message);}
+      });
+    });
+  }catch(err){ccErr(so,err);}
+  var ro=document.getElementById("rlOut");
+  ro.innerHTML='<p class="loading">Loading roles…</p>';
+  try{
+    var p=await api("/api/admin/control-center/permissions");
+    document.getElementById("rlPerms").innerHTML='<strong>Permission catalog:</strong> '
+      +p.items.map(function(k){return '<span class="badge info">'+esc(k)+'</span>';}).join(" ");
+    var r=await api("/api/admin/control-center/roles");
+    if(!r.items.length){
+      ro.innerHTML='<p class="muted">No roles yet — create one below (a tier admin with no roles keeps full legacy access; granting a role scopes them to its permissions).</p>';
+      return;
+    }
+    var h2='<table class="tbl"><thead><tr><th>Id</th><th>Name</th><th>Permissions</th><th>Members</th><th>System</th><th></th></tr></thead><tbody>';
+    r.items.forEach(function(x){
+      h2+='<tr><td>'+x.id+'</td><td>'+esc(x.name)+'</td><td>'
+        +(x.permissions||[]).map(function(k){return '<span class="badge">'+esc(k)+'</span>';}).join(" ")
+        +'</td><td>'+(x.member_ids||[]).length+'</td><td>'+(x.is_system?"yes":"no")+'</td>'
+        +'<td>'+(x.is_system?"":'<button class="btn danger" type="button" data-rl-del="'+x.id+'">Delete</button>')+'</td></tr>';
+    });
+    ro.innerHTML=h2+'</tbody></table>';
+    ro.querySelectorAll("[data-rl-del]").forEach(function(b){
+      b.addEventListener("click",async function(){
+        var c=await confirmDlg("Delete role","Removes its permissions and member grants (cascade).",true);
+        if(!c)return;
+        try{
+          await api("/api/admin/control-center/roles/"+b.getAttribute("data-rl-del"),{method:"DELETE"});
+          toast("Role deleted");loadControl();
+        }catch(err){toast("Fail: "+err.message);}
+      });
+    });
+  }catch(err){ccErr(ro,err);}
+}
+document.getElementById("stGo").addEventListener("click",loadControl);
+document.getElementById("rlCreate").addEventListener("click",async function(){
+  var perms=document.getElementById("rlPermsPick").value.split(",").map(function(s){return s.trim();}).filter(Boolean);
+  var body={name:document.getElementById("rlName").value.trim(),permissions:perms};
+  var desc=document.getElementById("rlDesc").value.trim();
+  if(desc)body.description=desc;
+  try{
+    await api("/api/admin/control-center/roles",{method:"POST",body:JSON.stringify(body)});
+    toast("Role created");loadControl();
+  }catch(err){toast("Fail: "+err.message);}
+});
+document.getElementById("rlGrant").addEventListener("click",async function(){
+  var rid=document.getElementById("rlGrantRole").value.trim();
+  var aid=document.getElementById("rlGrantAdmin").value.trim();
+  if(!rid||!aid){toast("Need role id + admin id");return;}
+  try{
+    await api("/api/admin/control-center/roles/"+rid+"/members",{method:"POST",body:JSON.stringify({admin_id:aid})});
+    toast("Granted");loadControl();
+  }catch(err){toast("Fail: "+err.message);}
+});
+document.getElementById("rlRevoke").addEventListener("click",async function(){
+  var rid=document.getElementById("rlGrantRole").value.trim();
+  var aid=document.getElementById("rlGrantAdmin").value.trim();
+  if(!rid||!aid){toast("Need role id + admin id");return;}
+  var c=await confirmDlg("Revoke role","Remove admin "+aid.slice(0,8)+"… from role #"+rid+"?",false);
+  if(!c)return;
+  try{
+    await api("/api/admin/control-center/roles/"+rid+"/members/"+aid,{method:"DELETE"});
+    toast("Revoked");loadControl();
+  }catch(err){toast("Fail: "+err.message);}
+});
+
+function loadReports(){document.getElementById("rpOut").innerHTML='<p class="muted">Pick a range (defaults to last 30 days) and export.</p>';}
+var loaders={overview:loadOverview,customers:function(){},drivers:loadDrivers,finance:function(){},
+  settlements:loadSettlements,approvals:loadApprovals,adjustments:loadAdjustments,
+  commission:loadCommission,recon:loadRecon,reports:loadReports,control:loadControl,
+  enterprise:loadInq,audit:loadAudit,announcements:loadAnnouncements,appupdates:loadAppUpdates};
 defaultRange();
 boot();
 })();
