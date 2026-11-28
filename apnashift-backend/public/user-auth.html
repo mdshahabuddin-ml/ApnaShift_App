@@ -38,7 +38,7 @@ a{color:inherit}
 
 /* ===== Header (matches index) ===== */
 .site-header{background:var(--navy);color:#fff;position:sticky;top:0;z-index:60;box-shadow:0 1px 0 rgba(255,255,255,.08)}
-.site-header-inner{max-width:1360px;margin:0 auto;display:flex;align-items:center;gap:18px;padding:12px 28px}
+.site-header-inner{max-width:1360px;margin:0 auto;display:flex;align-items:center;gap:18px;padding:12px 28px;flex-wrap:wrap;row-gap:10px}
 .site-brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;flex:0 0 auto}
 .logo-mark{width:52px;height:34px;flex:0 0 52px}
 .logo-text{font-family:"Plus Jakarta Sans",sans-serif;font-weight:800;font-size:1.55rem;line-height:1;letter-spacing:-.5px;color:var(--yellow)}
@@ -104,6 +104,8 @@ a{color:inherit}
 .auth-card{background:var(--card);border-radius:20px;padding:36px 34px;box-shadow:var(--shadow);align-self:start;width:100%}
 .card-title{font-size:1.85rem;margin:0;letter-spacing:-.5px;color:#0a1931;font-weight:800}
 .card-title .t-brand{color:#0a1931}
+/* Dark theme: theme.js lightens h1, but .t-brand's own navy beat it -> "Apna" was invisible. */
+html[data-theme="dark"] .card-title .t-brand{color:#f0f4fa}
 .card-title .t-y{color:#f5a301}
 .card-sub{margin:6px 0 20px;color:#5b6b82;font-size:.93rem}
 .tabs{display:flex;background:#edf1f6;border-radius:12px;padding:5px;gap:5px;margin-bottom:22px}
@@ -432,6 +434,14 @@ a{color:inherit}
     return null;
   }
 
+  // Where to go after login: ?next=<page>.html (local page names only, so the
+  // param can never redirect off-site). Default: customer dashboard.
+  var NEXT_PAGE = "customer-dashboard.html";
+  try {
+    var qNext = new URLSearchParams(window.location.search).get("next") || "";
+    if(/^[a-z0-9-]+\.html$/i.test(qNext)) NEXT_PAGE = qNext;
+  } catch(eN){}
+
   // Auto redirect when a valid customer session already exists.
   try{
     var existingToken = readStoredToken();
@@ -448,7 +458,7 @@ a{color:inherit}
       }).then(function(result){
         var meUser = result.body && (result.body.user || result.body.data);
         if(result.body && result.body.ok === true && meUser && meUser.role === "user"){
-          window.location.href = "customer-dashboard.html";
+          window.location.href = NEXT_PAGE;
         }
       }).catch(function(){});
     }
@@ -500,6 +510,12 @@ a{color:inherit}
     alertBox.className = "show " + (type === "err" ? "err" : "ok");
     alertBox.textContent = msg;
   }
+  // Sent here by a page whose stored login had expired (?expired=1).
+  try {
+    if(new URLSearchParams(window.location.search).get("expired") === "1"){
+      showAlert("err", "Your session has expired — please log in again to continue.");
+    }
+  } catch(eX){}
 
   function hideAlert(){
     alertBox.className = "";
@@ -592,7 +608,7 @@ a{color:inherit}
     successBox.classList.add("show");
     showAlert("ok", "Welcome!");
     successBox.scrollIntoView({ behavior: "smooth", block: "start" });
-    window.setTimeout(function(){ window.location.href = "customer-dashboard.html"; }, 1000);
+    window.setTimeout(function(){ window.location.href = NEXT_PAGE; }, 1000);
   }
 
   function validPhone(inputEl, fieldId, errId){

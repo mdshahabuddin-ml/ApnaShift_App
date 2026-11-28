@@ -7,6 +7,7 @@ import { buildEstimate } from './pricing.js';
 import { resolveCommission } from './commissionRules.js';
 import { assertBookingsAllowed } from './announcements.js';
 import { VEHICLE_TO_DB } from '../validation/auth.js';
+import { loadPricingConfig } from './pricingConfig.js';
 
 export async function ratesFor(vehicleType) {
   const found = await query(
@@ -58,6 +59,8 @@ export async function createBookingRow(
     goodsWeightKg = 0,
     itemCount = 1,
     hasBulkyItem = false,
+    helperCount = null,
+    extras = {},
   },
 ) {
   // Maintenance mode: block EVERY writer (HTTP route has the middleware
@@ -72,8 +75,14 @@ export async function createBookingRow(
     goodsWeightKg,
     itemCount,
     hasBulkyItem,
+    helperCount,
+    extras,
+    pricingConfig: await loadPricingConfig(),
     rates: await ratesFor(vehicleType),
   });
+  // helper column stays a boolean ("any helper") for existing readers; the
+  // exact count lives in the stored breakdown.
+  const anyHelper = estimate.breakdown.helper_charge.count > 0;
 
   // CORE RULE: commission snapshot resolved ONCE at creation time — rules
   // engine (vehicle/platform rules) > pricing_rules > platform setting.
@@ -89,15 +98,15 @@ export async function createBookingRow(
          drop_address, drop_lat, drop_lng, distance_km, helper,
          item_description, scheduled_at, price_rs, status, payment_method,
          commission_percent, booking_source,
-         vehicle_size_tier, goods_weight_kg, item_count, has_bulky_item)
+         vehicle_size_tier, goods_weight_kg, item_count, has_bulky_item, price_breakdown)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'pending', $14, $15, $16,
-               $17, $18, $19, $20)
+               $17, $18, $19, $20, $21)
        RETURNING id, user_id, driver_id, pickup_address, pickup_lat, pickup_lng,
          drop_address, drop_lat, drop_lng, vehicle_type, helper, item_description,
          scheduled_at, delivered_at, distance_km, price_rs, status, created_at, updated_at,
          cancel_reason, cancelled_by, cancelled_at, payment_method,
          commission_percent, booking_source, disputed, dispute_reason,
-         vehicle_size_tier, goods_weight_kg, item_count, has_bulky_item`,
+         vehicle_size_tier, goods_weight_kg, item_count, has_bulky_item, price_breakdown`,
     [
       userId,
       VEHICLE_TO_DB[vehicleType],
@@ -108,7 +117,7 @@ export async function createBookingRow(
       drop.lat,
       drop.lng,
       estimate.distance_km,
-      helperNeeded,
+      anyHelper || !!helperNeeded,
       itemDescription,
       scheduledAt ? new Date(scheduledAt) : null,
       estimate.total,
@@ -119,6 +128,9 @@ export async function createBookingRow(
       goodsWeightKg,
       itemCount,
       hasBulkyItem,
+      // Itemized breakdown frozen with the booking (rate changes never
+      // rewrite it — same rule as price_rs/commission snapshots).
+      JSON.stringify(estimate.breakdown),
     ],
   );
   return inserted.rows[0];

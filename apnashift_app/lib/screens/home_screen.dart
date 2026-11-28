@@ -49,9 +49,9 @@ class HomeScreen extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 child: Row(
-                  children: const [
+                  children: [
                     // ApnaShift logo + brand name
-                    Text(
+                    const Text(
                       'ApnaShift',
                       style: TextStyle(
                         color: Colors.white,
@@ -59,24 +59,24 @@ class HomeScreen extends StatelessWidget {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    Spacer(),
+                    const Spacer(),
                     // Subtitle: On-Demand City Moving
-                    Text(
+                    const Text(
                       'On-Demand City Moving',
                       style: TextStyle(
                         color: Colors.white70,
                         fontSize: 12,
                       ),
                     ),
-                    Spacer(),
-                    // Language selector (EN)
-                    _LangMenu(settings: null),
-                    SizedBox(width: 8),
+                    const Spacer(),
+                    // Language selector (EN/हिं) — wired to real settings
+                    _LangMenu(settings: settings),
+                    const SizedBox(width: 8),
                     // Notification icon
-                    Icon(Icons.notifications, color: Colors.white),
-                    SizedBox(width: 8),
+                    const Icon(Icons.notifications, color: Colors.white),
+                    const SizedBox(width: 8),
                     // Hamburger menu
-                    Icon(Icons.menu, color: Colors.white),
+                    const Icon(Icons.menu, color: Colors.white),
                   ],
                 ),
               ),
@@ -422,12 +422,10 @@ class _VehicleCard extends StatelessWidget {
   final IconData icon;
   final String label;
   final String description;
-  final VoidCallback? onTap;
   const _VehicleCard({
     required this.icon,
     required this.label,
     required this.description,
-    this.onTap,
   });
 
   @override
@@ -436,7 +434,6 @@ class _VehicleCard extends StatelessWidget {
       color: Colors.white,
       elevation: 2,
       child: InkWell(
-        onTap: onTap,
         borderRadius: BorderRadius.circular(12),
         child: Container(
           width: double.infinity,
@@ -560,19 +557,16 @@ class _HeroFeatureIcon extends StatelessWidget {
 class _QuickServiceCard extends StatelessWidget {
   final IconData icon;
   final String label;
-  final VoidCallback? onTap;
   final Color color;
   const _QuickServiceCard({
     required this.icon,
     required this.label,
-    this.onTap,
     required this.color,
   });
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -664,7 +658,10 @@ class _CustomerDriverCard extends StatelessWidget {
                 subtitle,
                 style: const TextStyle(color: appSecondaryText, fontSize: 11),
               ),
-              const Spacer(),
+              // Fixed gap, not Spacer: this card lives in a vertical
+              // SingleChildScrollView (unbounded height), where a flex child
+              // throws "RenderFlex children have non-zero flex...".
+              const SizedBox(height: 12),
               const Icon(Icons.arrow_forward, color: appSecondaryText, size: 20),
             ],
           ),

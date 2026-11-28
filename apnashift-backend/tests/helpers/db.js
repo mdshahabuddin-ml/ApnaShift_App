@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { createMssqlPool, mssqlQuery } from '../../src/mssql/db.js';
+import { monitoringIdle } from '../../src/services/monitoring.js';
 
 export const testDbMode = process.env.MSSQL_USER
   ? 'mssql'
@@ -46,11 +47,20 @@ async function ensureMssqlSchema() {
   if (schemaChecked) return;
   // >=20 tables alone is NOT enough: an older test DB already satisfies that
   // while missing newer migrations (009-013). Sentinel = table created by the
-  // NEWEST migration file — when you add a migration that creates tables,
-  // bump this name here so stale test DBs get re-migrated.
+  // NEWEST table-creating migration PLUS the Phase L column state (014 relaxes
+  // notifications.booking_id). When you add a migration that creates tables OR
+  // relaxes a guarded column, extend this probe so stale test DBs re-apply the
+  // (idempotent) files below.
   const probe = await mssqlQuery(
     `SELECT (SELECT COUNT(*) FROM sys.tables) AS n,
-            CASE WHEN OBJECT_ID('notification_templates', 'U') IS NOT NULL THEN 1 ELSE 0 END AS sentinel`,
+            CASE WHEN OBJECT_ID('notification_templates', 'U') IS NOT NULL
+                  AND COLUMNPROPERTY(OBJECT_ID('notifications'), 'booking_id', 'AllowsNull') = 1
+                  AND COL_LENGTH('bookings', 'price_breakdown') IS NOT NULL
+                  AND OBJECT_ID('system_alerts', 'U') IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM sys.check_constraints
+                               WHERE parent_object_id = OBJECT_ID('admin_settings')
+                                 AND definition LIKE '%pricing%')
+                 THEN 1 ELSE 0 END AS sentinel`,
   );
   if (Number(probe.recordset[0].n) >= 20 && Number(probe.recordset[0].sentinel) === 1) {
     schemaChecked = true;
@@ -251,6 +261,9 @@ export async function applyTestSchema(client, root) {
 }
 
 export async function truncateAll(client) {
+  // Background monitoring writes (activity/error/alert) from the previous
+  // test must land BEFORE the wipe, or they leak into the next test.
+  await monitoringIdle();
   // Clear all transactional tables + restore pricing seed (else ratesFor returns 400 unknown_vehicle).
   // pricing_rules is TRUNCATEd (so pricing PUT mutations do not leak), then seed re-inserted.
   // In mssql mode the TRUNCATE is emulated by the client (FK-ordered DELETEs).
@@ -270,6 +283,8 @@ export async function truncateAll(client) {
     'reconciliation_items', 'payment_reconciliation',
     'admin_role_members', 'admin_permissions', 'admin_roles',
     'admin_audit_logs', 'notification_templates',
+    // Monitoring dashboard (db/mssql/016, db/migrations/029).
+    'error_catalog', 'activity_logs', 'system_alerts',
   ];
   // CI runs vitest against PG where db/mssql/005 was never applied — only
   // TRUNCATE tables that actually exist on this engine (both support

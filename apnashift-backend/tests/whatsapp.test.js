@@ -15,7 +15,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-vi.mock('../src/services/geoapify.js', async (importOriginal) => {
+vi.mock('../src/services/osm.js', async (importOriginal) => {
   const mod = await importOriginal();
   const pts = [
     { lat: 22.7196, lng: 75.8577 },
@@ -24,7 +24,7 @@ vi.mock('../src/services/geoapify.js', async (importOriginal) => {
   let n = 0;
   return {
     ...mod,
-    geoapifyAutocomplete: async (text) => {
+    osmAutocomplete: async (text) => {
       const p = pts[n % pts.length];
       n += 1;
       return [{ lat: p.lat, lng: p.lon ?? p.lng, formatted: `Mock: ${text}` }];

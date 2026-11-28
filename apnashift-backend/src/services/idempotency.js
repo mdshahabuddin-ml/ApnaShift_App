@@ -33,8 +33,9 @@ export function hashBookingRequest({
   goods_weight_kg,
   item_count,
   has_bulky_item,
+  pricing_extras = null,
 }) {
-  const canonical = JSON.stringify({
+  const base = {
     pickup,
     drop,
     vehicle_type,
@@ -45,6 +46,11 @@ export function hashBookingRequest({
     goods_weight_kg: goods_weight_kg ?? 0,
     item_count: item_count ?? 1,
     has_bulky_item: has_bulky_item ?? false,
-  });
+  };
+  // Pricing v3 extras join the hash ONLY when any is non-default, so keys
+  // stored before v3 still match their (extras-free) payloads on replay.
+  const extrasUsed =
+    pricing_extras && Object.values(pricing_extras).some((v) => v !== 0 && v !== false && v != null);
+  const canonical = JSON.stringify(extrasUsed ? { ...base, pricing_extras } : base);
   return crypto.createHash('sha256').update(canonical).digest('hex');
 }

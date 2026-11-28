@@ -97,6 +97,7 @@ import {
   upsertTemplate,
   renderTemplate,
 } from '../services/notificationTemplates.js';
+import { runSettlementReminders } from '../services/settlementReminders.js';
 import {
   parseBody,
   payoutCalculateSchema,
@@ -113,6 +114,7 @@ import {
   templateListQuerySchema,
   templatePutSchema,
   templatePreviewSchema,
+  reminderRunSchema,
   isTemplateKeyValid,
 } from '../validation/controlCenter.js';
 import {
@@ -1220,6 +1222,28 @@ controlCenterRoutes.post(
         title: renderTemplate(body.title ?? null, vars),
         body: renderTemplate(body.body, vars),
       });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// POST /control-center/reminders/settlement/run — Phase L: dispatch the
+// settlement.due reminder to every driver with an outstanding balance.
+// Honours the notifications.settlement_reminder_enabled master switch and
+// skips cleanly when the template is missing/inactive. {dry_run:true} reports
+// would-be sends without writing a row.
+controlCenterRoutes.post(
+  '/control-center/reminders/settlement/run',
+  superOnly,
+  async (req, res, next) => {
+    try {
+      const body = parseBody(reminderRunSchema, req.body ?? {});
+      const result = await runSettlementReminders({
+        actorId: req.user.id,
+        dryRun: body.dry_run,
+      });
+      res.json(result);
     } catch (err) {
       next(err);
     }

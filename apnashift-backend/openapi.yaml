@@ -450,14 +450,6 @@ paths:
       responses:
         '200': { description: OK }
         '403': { description: driver_unverified }
-  /api/driver/bookings/{id}/accept:
-    patch:
-      summary: Accept booking (atomic, one winner)
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-      responses:
-        '200': { description: Accepted }
-        '409': { description: already_accepted }
   /api/driver/bookings/{id}/status:
     patch:
       summary: Advance status (accepted→arrived→in_transit→delivered; delivered sets delivered_at)
@@ -887,24 +879,24 @@ paths:
         '403': { description: forbidden (non-admin) }
   /api/geo/config:
     get:
-      summary: Map tile template (Geoapify, key from env) + server tracking thresholds
+      summary: Map tile template (keyless OpenStreetMap/CARTO) + server tracking thresholds
       responses:
-        '200': { description: OK (tiles.template, thresholds.stale_after_ms/offline_after_ms; OSM fallback when key missing) }
+        '200': { description: OK (tiles.template/attribution, osm.enabled, thresholds.stale_after_ms/offline_after_ms) }
         '401': { description: unauthorized }
   /api/geo/autocomplete:
     get:
-      summary: Address suggestions via Geoapify (server-side proxy, auth-gated)
+      summary: Address suggestions via OpenStreetMap Nominatim (server-side proxy, auth-gated)
       parameters:
         - { name: text, in: query, required: true, schema: { type: string, minLength: 3, maxLength: 200 } }
         - { name: limit, in: query, schema: { type: integer, default: 5, maximum: 10 } }
         - { name: lat, in: query, schema: { type: number, minimum: -90, maximum: 90 } }
         - { name: lng, in: query, schema: { type: number, minimum: -180, maximum: 180 } }
       responses:
-        '200': { description: 'OK (results[].formatted/lat/lng)' }
-        '503': { description: geoapify_unavailable (key missing) }
+        '200': { description: 'OK (results[].formatted/lat/lng/result_type/precise)' }
+        '502': { description: osm_geocode_error / osm_upstream_unreachable (Nominatim upstream failed) }
   /api/geo/route:
     get:
-      summary: Driving route pickup->drop via Geoapify (for tracking map polyline)
+      summary: Driving route pickup->drop via OpenStreetMap OSRM (for tracking map polyline)
       parameters:
         - { name: pickup_lat, in: query, required: true, schema: { type: number } }
         - { name: pickup_lng, in: query, required: true, schema: { type: number } }
@@ -912,7 +904,8 @@ paths:
         - { name: drop_lng, in: query, required: true, schema: { type: number } }
       responses:
         '200': { description: 'OK (distance_m, duration_s, geometry[].lat/lng)' }
-        '503': { description: geoapify_unavailable (key missing) }
+        '422': { description: no_route (OSRM cannot connect the waypoints; client falls back to a straight line) }
+        '502': { description: osm_route_error / osm_upstream_unreachable (OSRM upstream failed) }
   /api/whatsapp/webhook:
     get:
       summary: Meta verify handshake (403 until WHATSAPP_VERIFY_TOKEN is set)
@@ -1098,8 +1091,17 @@ paths:
         '404': { description: not_found (driver) }
         '409': { description: settlement_exceeds_outstanding }
   /api/admin/adjustments:
+    get:
+      summary: Adjustment journal (admin, paginated, filters)
+      parameters:
+        - { name: payment_id, in: query, schema: { type: string, format: uuid } }
+        - { name: driver_id, in: query, schema: { type: string, format: uuid } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, default: 20, maximum: 100 } }
+      responses:
+        '200': { description: OK (items, total, page, limit) }
     post:
-      summary: Append-only payment correction (admin)
+      summary: Append-only payment correction (admin, permission adjustment.create)
       requestBody:
         required: true
         content:
@@ -1113,7 +1115,7 @@ paths:
                 earning_delta_paise: { type: integer }
                 reason: { type: string }
       responses:
-        '201': { description: Created }
+        '201': { description: 'Created (mode auto -> adjustment; mode approval -> staged settlement_approval when above adjustment.require_approval_above_paise)' }
         '404': { description: not_found }
         '409': { description: settlement_finalized (payment in PAID/DISPUTED week) }
   /api/driver/payments/{id}/confirm-cash:
@@ -1442,3 +1444,606 @@ paths:
       responses:
         '200': { description: OK (fresh release + dispatched counts) }
         '404': { description: not_found }
+  # ---- Commission rules engine (admin gate; writes super_admin) ----
+  /api/admin/commission-rules:
+    get:
+      summary: List commission rules (paginated, filters)
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [active, inactive, expired] } }
+        - { name: scope, in: query, schema: { type: string, enum: [platform, vehicle_type, driver] } }
+        - { name: vehicle_type, in: query, schema: { type: string, enum: [pickup, mini_truck, mini_tractor] } }
+        - { name: driver_id, in: query, schema: { type: string, format: uuid } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, default: 20, maximum: 100 } }
+      responses:
+        '200': { description: 'OK (items, total, page, limit)' }
+    post:
+      summary: Create a commission rule (super_admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scope, commission_pct]
+              properties:
+                name: { type: string, example: Weekend surge }
+                scope: { type: string, enum: [platform, vehicle_type, driver] }
+                vehicle_type: { type: string, enum: [pickup, mini_truck, mini_tractor] }
+                driver_id: { type: string, format: uuid }
+                commission_pct: { type: number, example: 12.5 }
+                priority: { type: integer, default: 100 }
+                effective_from: { type: string, format: date }
+                effective_to: { type: string, format: date, nullable: true }
+                notes: { type: string }
+      responses:
+        '201': { description: Created (rule) }
+        '400': { description: validation_failed }
+  /api/admin/commission-rules/resolve:
+    get:
+      summary: Resolve the winning commission chain for a context (driver > vehicle > platform)
+      parameters:
+        - { name: driver_id, in: query, schema: { type: string, format: uuid } }
+        - { name: vehicle_type, in: query, schema: { type: string, enum: [pickup, mini_truck, mini_tractor] } }
+      responses:
+        '200': { description: 'OK (commission_pct, source, rule, chain)' }
+  /api/admin/commission-rules/preview:
+    post:
+      summary: Dry-run a candidate rule (before vs after for the context)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rule]
+              properties:
+                rule:
+                  type: object
+                  required: [name, scope, commission_pct]
+                  properties:
+                    name: { type: string }
+                    scope: { type: string, enum: [platform, vehicle_type, driver] }
+                    vehicle_type: { type: string, enum: [pickup, mini_truck, mini_tractor] }
+                    driver_id: { type: string, format: uuid }
+                    commission_pct: { type: number }
+                    priority: { type: integer, default: 100 }
+                    effective_from: { type: string, format: date }
+                    effective_to: { type: string, format: date, nullable: true }
+                    status: { type: string, enum: [active, inactive] }
+                    notes: { type: string }
+                driver_id: { type: string, format: uuid }
+                vehicle_type: { type: string, enum: [pickup, mini_truck, mini_tractor] }
+      responses:
+        '200': { description: 'OK (context, before, after, would_change)' }
+        '400': { description: validation_failed }
+  /api/admin/commission-rules/{id}:
+    get:
+      summary: Single commission rule
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: OK (rule) }
+        '404': { description: not_found }
+    patch:
+      summary: Update rule fields (super_admin; merged with the existing row)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                scope: { type: string, enum: [platform, vehicle_type, driver] }
+                vehicle_type: { type: string, enum: [pickup, mini_truck, mini_tractor] }
+                driver_id: { type: string, format: uuid, nullable: true }
+                commission_pct: { type: number }
+                priority: { type: integer }
+                effective_from: { type: string, format: date, nullable: true }
+                effective_to: { type: string, format: date, nullable: true }
+                status: { type: string, enum: [active, inactive] }
+                notes: { type: string, nullable: true }
+      responses:
+        '200': { description: OK (rule) }
+        '400': { description: validation_failed }
+        '404': { description: not_found }
+    delete:
+      summary: Delete a commission rule (super_admin; audit snapshot kept)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: 'OK (deleted, rule)' }
+        '404': { description: not_found }
+  /api/admin/driver-commission-profiles:
+    get:
+      summary: List driver commission override profiles (paginated)
+      parameters:
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, default: 20, maximum: 100 } }
+      responses:
+        '200': { description: 'OK (items, total, page, limit)' }
+  /api/admin/driver-commission-profiles/{id}:
+    get:
+      summary: One driver's override (profile null = driver exists, no override row)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: 'OK (profile or null)' }
+        '404': { description: driver_not_found }
+    put:
+      summary: Set/clear a driver's commission override (super_admin; a pct requires a reason)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [commission_pct]
+              properties:
+                commission_pct: { type: number, nullable: true, example: 15 }
+                reason: { type: string, minLength: 3 }
+      responses:
+        '200': { description: OK (profile) }
+        '400': { description: validation_failed }
+        '404': { description: driver_not_found }
+  # ---- Super Admin Control Center (dashboard / payouts / maker-checker / recon / settings / RBAC / reports / templates) ----
+  /api/admin/control-center/dashboard:
+    get:
+      summary: Settlement KPI dashboard (admin; permission ledger.read)
+      responses:
+        '200': { description: 'OK (collections, outstanding, settlements, payouts, approvals, settings)' }
+  /api/admin/control-center/payouts/calculate:
+    post:
+      summary: Payout calculator (read-only; would-pay, outstanding check, approval policy)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [driver_id]
+              properties:
+                driver_id: { type: string, format: uuid }
+                amount_rs: { type: number, description: omit to evaluate the suggested payout }
+                method: { type: string, enum: [upi, bank_transfer, cash] }
+                reference_no: { type: string }
+      responses:
+        '200': { description: 'OK (driver, balance, calculator with validation + approval)' }
+        '400': { description: validation_failed }
+        '404': { description: driver_not_found }
+  /api/admin/control-center/payouts:
+    post:
+      summary: Initiate a payout (super_admin; at/below auto_approve_threshold_paise -> auto, above or threshold 0 -> staged approval)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [driver_id, amount_rs]
+              properties:
+                driver_id: { type: string, format: uuid }
+                amount_rs: { type: number }
+                method: { type: string, enum: [upi, bank_transfer, cash] }
+                reference_no: { type: string }
+      responses:
+        '201': { description: 'Created (mode auto with payout; mode approval with staged request)' }
+        '400': { description: validation_failed }
+        '404': { description: driver_not_found }
+        '409': { description: exceeds_outstanding }
+  /api/admin/control-center/approvals:
+    post:
+      summary: Stage a maker-checker request (super_admin; payload applied later on approve)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entity_type, action, payload]
+              properties:
+                entity_type: { type: string, enum: [payout, payment_adjustment, commission_rule, commission_profile, admin_setting] }
+                action: { type: string, example: create }
+                payload: { type: object, description: entity-specific fields (validated on approve) }
+                amount_rs: { type: number }
+                driver_id: { type: string, format: uuid }
+      responses:
+        '201': { description: Created (pending approval) }
+        '400': { description: 'validation_failed / unsupported_entity_type' }
+        '404': { description: driver_not_found }
+    get:
+      summary: Approval queue (admin; filters + pagination)
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [pending, approved, rejected, cancelled, applied] } }
+        - { name: entity_type, in: query, schema: { type: string, enum: [payout, payment_adjustment, commission_rule, commission_profile, admin_setting] } }
+        - { name: driver_id, in: query, schema: { type: string, format: uuid } }
+        - { name: requested_by, in: query, schema: { type: string, format: uuid } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, default: 20, maximum: 100 } }
+      responses:
+        '200': { description: 'OK (items, total, page, limit)' }
+  /api/admin/control-center/approvals/{id}:
+    get:
+      summary: Single approval request (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK (approval) }
+        '404': { description: not_found }
+  /api/admin/control-center/approvals/{id}/review:
+    post:
+      summary: Approve or reject a pending request (super_admin; approve applies in the same transaction, reviewer must differ from requester)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approve, reject] }
+                review_note: { type: string, minLength: 3, description: required for reject }
+      responses:
+        '200': { description: 'OK (approval, result)' }
+        '400': { description: validation_failed }
+        '404': { description: not_found }
+        '409': { description: 'not_pending / self_review' }
+  /api/admin/control-center/approvals/{id}/cancel:
+    post:
+      summary: Withdraw a pending request (super_admin, requester only; checkers reject instead)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK (approval) }
+        '403': { description: not_requester }
+        '404': { description: not_found }
+        '409': { description: not_pending }
+  /api/admin/control-center/reconciliation:
+    post:
+      summary: Create a reconciliation run (super_admin; expected = payments ledger over the period, actual = uploaded rows, one transaction)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source, period_start, period_end, rows]
+              properties:
+                source: { type: string, enum: [manual, bank_statement, upi_statement, gateway_report] }
+                period_start: { type: string, format: date }
+                period_end: { type: string, format: date }
+                payment_method: { type: string, enum: [cash, online, upi] }
+                tolerance_paise: { type: integer, minimum: 0, maximum: 10000000 }
+                notes: { type: string, maxLength: 1000 }
+                rows:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: object
+                    required: [amount_rs]
+                    properties:
+                      payment_id: { type: string, format: uuid }
+                      reference: { type: string, maxLength: 100 }
+                      amount_rs: { type: number, exclusiveMinimum: 0 }
+      responses:
+        '201': { description: 'Created (run, items_created; status matched or discrepancy)' }
+        '400': { description: validation_failed }
+    get:
+      summary: List reconciliation runs (admin; filters + pagination)
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [open, in_review, matched, discrepancy, closed] } }
+        - { name: source, in: query, schema: { type: string, enum: [manual, bank_statement, upi_statement, gateway_report] } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, default: 20, maximum: 100 } }
+      responses:
+        '200': { description: 'OK (items, total, page, limit)' }
+  /api/admin/control-center/reconciliation/{id}:
+    get:
+      summary: Run detail + per-status item counts (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: 'OK (run, item_counts)' }
+        '404': { description: not_found }
+  /api/admin/control-center/reconciliation/{id}/items:
+    get:
+      summary: Item journal for a run (admin; filters + pagination)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: status, in: query, schema: { type: string, enum: [matched, unmatched, missing_in_actual, missing_in_expected, resolved] } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 100 } }
+      responses:
+        '200': { description: 'OK (items, total, page, limit)' }
+        '404': { description: not_found }
+  /api/admin/control-center/reconciliation/{id}/close:
+    post:
+      summary: Close/freeze a run (super_admin; no further item resolution)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                notes: { type: string, maxLength: 1000 }
+      responses:
+        '200': { description: OK (run) }
+        '400': { description: validation_failed }
+        '404': { description: not_found }
+        '409': { description: run_closed }
+  /api/admin/control-center/reconciliation/{id}/items/{itemId}/resolve:
+    post:
+      summary: Resolve one discrepancy item (super_admin; notes required)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: itemId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [notes]
+              properties:
+                notes: { type: string, minLength: 3, maxLength: 1000 }
+      responses:
+        '200': { description: OK (item) }
+        '400': { description: validation_failed }
+        '404': { description: 'not_found / item_not_found' }
+        '409': { description: 'run_closed / already resolved' }
+  /api/admin/control-center/settings:
+    get:
+      summary: Registered settings with current values (admin; permission settings.read)
+      parameters:
+        - { name: category, in: query, schema: { type: string } }
+      responses:
+        '200': { description: 'OK (items with key, value, type, category, overridden, updated_at)' }
+  /api/admin/control-center/settings/{key}:
+    get:
+      summary: One setting (admin; permission settings.read)
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: OK (setting) }
+        '404': { description: not_found }
+    put:
+      summary: Update a setting (super_admin; validate + upsert + history + audit in one transaction)
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value:
+                  description: typed per the setting registry (string/number/boolean)
+                  example: upi
+      responses:
+        '200': { description: OK (setting) }
+        '400': { description: 'unknown_setting / value_must_be_number / value_below_min / value_above_max / value_not_allowed / value_must_be_boolean / value_required' }
+        '403': { description: super_admin only }
+  /api/admin/control-center/settings/{key}/history:
+    get:
+      summary: Append-only change history for a setting (admin; permission settings.read)
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 20, maximum: 100 } }
+      responses:
+        '200': { description: 'OK (items with old_value, new_value, changed_by)' }
+        '404': { description: not_found }
+  /api/admin/control-center/permissions:
+    get:
+      summary: Canonical permission catalog (admin)
+      responses:
+        '200': { description: 'OK (items, total)' }
+  /api/admin/control-center/roles:
+    get:
+      summary: Roles with permissions and member ids (admin)
+      responses:
+        '200': { description: 'OK (items, total)' }
+    post:
+      summary: Create a custom role (super_admin; catalog-checked)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, pattern: '^[a-z][a-z0-9_]*$', minLength: 2, maxLength: 40 }
+                description: { type: string, maxLength: 300 }
+                permissions:
+                  type: array
+                  maxItems: 50
+                  items: { type: string }
+      responses:
+        '201': { description: OK (role) }
+        '400': { description: 'validation_failed / unknown_permission' }
+        '409': { description: role_exists }
+  /api/admin/control-center/roles/{id}:
+    get:
+      summary: Single role (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: OK (role) }
+        '404': { description: not_found }
+    put:
+      summary: Replace a role's description and/or permission set (super_admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                description: { type: string, maxLength: 300 }
+                permissions:
+                  type: array
+                  maxItems: 50
+                  items: { type: string }
+      responses:
+        '200': { description: OK (role) }
+        '400': { description: 'validation_failed / unknown_permission' }
+        '404': { description: not_found }
+    delete:
+      summary: Delete a custom role (super_admin; system roles are protected)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: OK (role) }
+        '404': { description: not_found }
+        '409': { description: system_role }
+  /api/admin/control-center/roles/{id}/members:
+    post:
+      summary: Grant a role to an admin (super_admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [admin_id]
+              properties:
+                admin_id: { type: string, format: uuid }
+      responses:
+        '200': { description: OK (role) }
+        '404': { description: not_found }
+        '409': { description: already_member }
+  /api/admin/control-center/roles/{id}/members/{adminId}:
+    delete:
+      summary: Revoke a role grant (super_admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: adminId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK (role) }
+        '404': { description: not_found }
+  /api/admin/control-center/reports/payments.csv:
+    get:
+      summary: Payments ledger CSV export (admin; permission reports.read; day-inclusive UTC range, default trailing 30 days)
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+      responses:
+        '200': { description: 'CSV file (text/csv attachment, max 10000 rows)' }
+  /api/admin/control-center/reports/settlements.csv:
+    get:
+      summary: Settlements CSV export (admin; permission reports.read)
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+      responses:
+        '200': { description: 'CSV file (text/csv attachment, max 10000 rows)' }
+  /api/admin/control-center/reports/adjustments.csv:
+    get:
+      summary: Adjustments CSV export (admin; permission reports.read)
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+      responses:
+        '200': { description: 'CSV file (text/csv attachment, max 10000 rows)' }
+  /api/admin/control-center/reports/driver-balances.csv:
+    get:
+      summary: Per-driver outstanding balances CSV export (admin; permission reports.read; no date window)
+      responses:
+        '200': { description: 'CSV file (text/csv attachment, max 10000 rows)' }
+  /api/admin/control-center/notification-templates:
+    get:
+      summary: List notification templates (admin; MSSQL-only table, empty when absent)
+      parameters:
+        - { name: key, in: query, schema: { type: string } }
+        - { name: channel, in: query, schema: { type: string, enum: [push, sms, whatsapp, email] } }
+        - { name: locale, in: query, schema: { type: string, enum: [en, hi] } }
+        - { name: active, in: query, schema: { type: string, enum: ['true', 'false'] } }
+      responses:
+        '200': { description: 'OK (items, total; ordered by key, locale)' }
+  /api/admin/control-center/notification-templates/{key}:
+    get:
+      summary: One template by key + locale (admin)
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+        - { name: locale, in: query, schema: { type: string, enum: [en, hi], default: en } }
+      responses:
+        '200': { description: OK (template) }
+        '404': { description: not_found }
+    put:
+      summary: Create or update a template (super_admin; upsert on key + locale, audit template.update)
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string, pattern: '^[a-z0-9][a-z0-9_.]{1,79}$' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                channel: { type: string, enum: [push, sms, whatsapp, email], default: push }
+                title: { type: string, maxLength: 200, nullable: true }
+                body: { type: string, minLength: 2, maxLength: 2000 }
+                locale: { type: string, enum: [en, hi], default: en }
+                is_active: { type: boolean, default: true }
+      responses:
+        '200': { description: OK (template) }
+        '400': { description: 'invalid_template_key / validation_failed' }
+        '403': { description: super_admin only }
+  /api/admin/control-center/notification-templates/preview:
+    post:
+      summary: Render title/body with {{var}} substitution (admin; pure, no table access)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                title: { type: string, maxLength: 200, nullable: true }
+                body: { type: string, minLength: 2, maxLength: 2000 }
+                vars:
+                  type: object
+                  additionalProperties: { type: string }
+                  description: placeholder values ({{driver_name}} -> vars.driver_name)
+      responses:
+        '200': { description: 'OK (title, body rendered; unknown tokens kept)' }
+        '400': { description: validation_failed }
+  /api/admin/control-center/reminders/settlement/run:
+    post:
+      summary: 'Dispatch settlement.due reminders to drivers with an outstanding balance (super)'
+      description: >-
+        Honours notifications.settlement_reminder_enabled (skipped: setting_off)
+        and the settlement.due template (skipped: no_template, template_disabled).
+        One row per driver per IST settlement week; dry_run reports without writing.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                dry_run: { type: boolean, default: false }
+      responses:
+        '200': { description: 'OK (sent, already, items; or skipped reason)' }
+        '400': { description: validation_failed }
+        '401': { description: unauthorized }
+        '403': { description: 'forbidden (super_admin only)' }

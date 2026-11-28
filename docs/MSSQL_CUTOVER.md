@@ -325,12 +325,12 @@ later unless upgraded. Dates below are targets, not contracts.
       aage aise commands avoid karo / JSON me keys lo). Railway
       wind-down ke baad DATABASE_URL ka koi value nahi; launch pe `JWT_SECRET`
       waise bhi **naya banao** (relaunch inventory me likha hai). Geoapify key
-      free tier hai — chaho to [my.geoapify.com](https://my.geoapify.com) me
-      jaake key rotate kar lo (2 min), Railway dono envs me `GEOAPIFY_API_KEY`
-      update karna hoga. Optional.
+      **retired** hai (ab keyless OpenStreetMap stack) — rotate karne ki zaroorat
+      nahi, koi revocation/useful state bhi nahi. Optional.
 - [ ] **New host pe relaunch (launch time):** dump restore + `db:migrate` +
       Railway (ya naye host) ke env vars set (names: `DATABASE_URL`,
-      `GEOAPIFY_API_KEY`, `JWT_SECRET`, `NODE_ENV`, `TRUST_PROXY`) +
+      `GEOAPIFY_API_KEY` **[RETIRED — ab mat set karo]**, `JWT_SECRET`,
+      `NODE_ENV`, `TRUST_PROXY`) +
       GitHub secrets update + CI wapas green.
 - [ ] **CI expected-red after ≈Oct 31:** Railway jobs fail (services offline)
       — code bug nahi. Deploy-toggle **code ready hai** (`ci-cd.yml`:
@@ -347,7 +347,7 @@ App service (staging + production, dono me SAME names, alag values):
 | Var | Kya hai |
 |---|---|
 | `DATABASE_URL` | Postgres connection string (naye host ka, form-B host:port ya full URL) |
-| `GEOAPIFY_API_KEY` | geocoding/autocomplete key (free tier) |
+| `GEOAPIFY_API_KEY` | ~~geocoding/autocomplete key~~ **RETIRED** — maps/geocode/route ab keyless OpenStreetMap stack hain (Nominatim + OSRM + CARTO), Railway se bhi hata do |
 | `JWT_SECRET` | auth signing secret — naye host pe **naya banao** purana reuse mat karo |
 | `NODE_ENV` | `production` |
 | `TRUST_PROXY` | `1` |

@@ -13,11 +13,11 @@
 //      confirmations can never mint two bookings (consumed flag pattern).
 //   3. HTTP webhook (routes/whatsapp.js): thin translate + orchestrate.
 //
-// Reuses: booking core (services/bookings.js), Geoapify autocomplete,
+// Reuses: booking core (services/bookings.js), OpenStreetMap autocomplete,
 // SSE notify fns, audit. No duplicate booking/notification/tracking code.
 import { query } from '../db.js';
 import { normalizePhone, PHONE_RE } from '../utils/phone.js';
-import { geoapifyAutocomplete } from './geoapify.js';
+import { osmAutocomplete } from './osm.js';
 import { createBookingRow } from './bookings.js';
 
 export const WA_STATES = [
@@ -152,9 +152,9 @@ export async function sendBookingCompleted(to, { bookingId, fareRs }) {
 
 // ---- Conversation state machine ----
 async function defaultGeocode(address) {
-  const results = await geoapifyAutocomplete(String(address), 3);
+  const results = await osmAutocomplete(String(address), 3);
   const first = results[0];
-  // geoapifyAutocomplete returns { lat, lng }; accept lon too (defensive).
+  // osmAutocomplete returns { lat, lng }; accept lon too (defensive).
   const lng = typeof first?.lon === 'number' ? first.lon : first?.lng;
   if (!first || typeof first.lat !== 'number' || typeof lng !== 'number') return null;
   return { lat: first.lat, lng, formatted: first.formatted ?? String(address) };
