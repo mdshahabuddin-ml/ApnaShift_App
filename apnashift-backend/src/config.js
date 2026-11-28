@@ -54,11 +54,16 @@ export const config = {
   commissionDueLimitRs: num('COMMISSION_DUE_LIMIT', 1500),
   distanceProvider: process.env.DISTANCE_PROVIDER ?? 'haversine',
   googleMapsKey: process.env.GOOGLE_MAPS_KEY ?? '',
-  // Geoapify (maps tiles + geocode autocomplete + routing). Key ONLY from
-  // env (.env GEOAPIFY_API_KEY) — never hard-code, never log, never commit
-  // .env. Frontend fetches the tile template via GET /api/geo/config;
-  // geocode/route stay server-side proxied so the key is not scraped.
-  geoapifyKey: process.env.GEOAPIFY_API_KEY ?? '',
+  // OpenStreetMap stack (tiles + geocode autocomplete + routing) — keyless,
+  // so there is NO secret to load: Nominatim (geocode), OSRM (route) and
+  // CARTO (raster tiles, OSM data) are contacted only from
+  // src/services/osm.js and never logged. Frontend fetches the tile template
+  // via GET /api/geo/config; geocode/route stay server-side proxied so the
+  // upstreams are not scraped.
+  // Nominatim usage policy: max 1 request/second (0 in tests).
+  nominatimMinIntervalMs: num('NOMINATIM_MIN_INTERVAL_MS', 1100),
+  // false -> server-side tile proxy off; browser loads CARTO tiles directly.
+  mapTilesEnabled: (process.env.MAP_TILES_ENABLED ?? 'true').toLowerCase() !== 'false',
 };
 
 if (config.env !== 'test') {

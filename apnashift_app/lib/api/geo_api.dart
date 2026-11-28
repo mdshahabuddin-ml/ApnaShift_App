@@ -1,7 +1,7 @@
 import 'api_client.dart';
 
-/// Geoapify proxy — mirrors apnashift-backend/src/routes/geo.js.
-/// Auth required (any role); key never leaves backend.
+/// OpenStreetMap proxy client — mirrors apnashift-backend/src/routes/geo.js.
+/// Auth required (any role); keyless upstreams (Nominatim/OSRM) stay server-side.
 class GeoPlace {
   final String formatted;
   final double lat;

@@ -59,6 +59,52 @@ export const SETTING_DEFS = {
     max: 100000000,
     description: 'Payment adjustments whose absolute delta exceeds this need approval (0 = never).',
   },
+  // ---- Pricing engine v3 (customer quote). Defaults reproduce the legacy
+  // engine exactly: extras 0, tax 0%, bulky Rs 100, Rs 20/item over 5.
+  'pricing.bulky_charge_paise': {
+    type: 'number', category: 'pricing', default: 10000, min: 0, max: 10000000,
+    description: 'Load adjustment: flat surcharge when the customer has a bulky item (paise).',
+  },
+  'pricing.extra_item_charge_paise': {
+    type: 'number', category: 'pricing', default: 2000, min: 0, max: 1000000,
+    description: 'Load adjustment: charge per item beyond the free item count (paise).',
+  },
+  'pricing.free_item_count': {
+    type: 'number', category: 'pricing', default: 5, min: 0, max: 100,
+    description: 'Items included in the fare before the per-item charge applies.',
+  },
+  'pricing.max_helpers': {
+    type: 'number', category: 'pricing', default: 4, min: 0, max: 10,
+    description: 'Maximum helpers a customer can request on one booking.',
+  },
+  'pricing.toll_flat_paise': {
+    type: 'number', category: 'pricing', default: 0, min: 0, max: 10000000,
+    description: 'Toll charge added when the customer marks the route as tolled (paise; 0 = off).',
+  },
+  'pricing.parking_charge_paise': {
+    type: 'number', category: 'pricing', default: 0, min: 0, max: 10000000,
+    description: 'Parking charge when paid parking is needed at pickup/drop (paise; 0 = off).',
+  },
+  'pricing.stairs_per_floor_paise': {
+    type: 'number', category: 'pricing', default: 0, min: 0, max: 1000000,
+    description: 'Per-floor charge for pickup/drop floors without a lift (paise; 0 = off).',
+  },
+  'pricing.free_waiting_minutes': {
+    type: 'number', category: 'pricing', default: 15, min: 0, max: 600,
+    description: 'Waiting minutes included free before the per-minute waiting charge.',
+  },
+  'pricing.waiting_per_minute_paise': {
+    type: 'number', category: 'pricing', default: 0, min: 0, max: 100000,
+    description: 'Extra waiting charge per minute beyond the free minutes (paise; 0 = off).',
+  },
+  'pricing.special_handling_paise': {
+    type: 'number', category: 'pricing', default: 0, min: 0, max: 10000000,
+    description: 'Special handling (fragile/valuable goods) flat charge (paise; 0 = off).',
+  },
+  'pricing.tax_percent': {
+    type: 'number', category: 'pricing', default: 0, min: 0, max: 50,
+    description: 'Tax (e.g. GST) percent applied on the subtotal (0 = no tax line).',
+  },
   'notifications.settlement_reminder_enabled': {
     type: 'boolean',
     category: 'notifications',

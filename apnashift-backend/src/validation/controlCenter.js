@@ -287,5 +287,10 @@ export function isTemplateKeyValid(key) {
   return TEMPLATE_KEY_RE.test(key ?? '');
 }
 
+// POST /control-center/reminders/settlement/run (Phase L).
+export const reminderRunSchema = z.object({
+  dry_run: z.boolean().optional().default(false),
+});
+
 export { parseBody };
 export { parseQuery };

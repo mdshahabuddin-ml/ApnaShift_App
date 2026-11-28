@@ -89,6 +89,13 @@
   .fare table{width:100%;border-collapse:collapse;font-size:.92rem}
   .fare td{padding:4px 0}
   .fare td:last-child{text-align:right;font-weight:700;color:var(--navy)}
+  .fare tr.sub td{color:var(--muted,#5b6070);font-size:.84rem;padding-left:10px}
+  .fare tr.sub td:last-child{font-weight:600}
+  .fare tr.sep td{border-top:2px solid var(--navy);padding-top:6px}
+  .fare tr.total td{font-size:1.05rem;font-weight:800}
+  .extras{border:2px solid var(--border,#c9d0de);border-radius:10px;padding:10px 12px;margin:10px 0}
+  .extras legend{font-weight:700;color:var(--navy);padding:0 6px}
+  .extras > label{display:block;margin:4px 0}
   .site-footer{background:var(--navy);color:#dbe2f0;padding:22px 16px 30px}
   .site-foot-inner{max-width:960px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
   .site-foot-brand{font-family:"Baloo 2","Comic Sans MS",system-ui,sans-serif;font-weight:800;color:#fff;font-size:1.05rem}
@@ -201,9 +208,41 @@
       </div>
       <div class="field" id="f-bulky">
         <label for="bulkyChk">Bulky item?</label>
-        <label style="font-weight:400"><input type="checkbox" id="bulkyChk" style="width:auto"> Has heavy/bulky items (+Rs 100)</label>
+        <label style="font-weight:400"><input type="checkbox" id="bulkyChk" style="width:auto"> Has heavy/bulky items (extra charge)</label>
       </div>
     </div>
+    <fieldset class="extras" id="f-extras">
+      <legend>Extra services (each charge is shown separately in the fare)</legend>
+      <div class="row2">
+        <div class="field" id="f-helpers">
+          <label for="helperCount">Helpers needed</label>
+          <input type="number" id="helperCount" min="0" max="10" step="1" value="0">
+          <p class="error-text" id="helperCount-err"></p>
+        </div>
+        <div class="field" id="f-wait">
+          <label for="waitMin">Expected waiting time (minutes)</label>
+          <input type="number" id="waitMin" min="0" max="600" step="5" value="0">
+          <p class="error-text" id="waitMin-err"></p>
+        </div>
+      </div>
+      <div class="row2">
+        <div class="field" id="f-pfloor">
+          <label for="pickupFloor">Pickup floor (0 = ground)</label>
+          <input type="number" id="pickupFloor" min="0" max="60" step="1" value="0">
+          <label style="font-weight:400"><input type="checkbox" id="pickupLift" style="width:auto"> Lift available at pickup</label>
+          <p class="error-text" id="pickupFloor-err"></p>
+        </div>
+        <div class="field" id="f-dfloor">
+          <label for="dropFloor">Drop floor (0 = ground)</label>
+          <input type="number" id="dropFloor" min="0" max="60" step="1" value="0">
+          <label style="font-weight:400"><input type="checkbox" id="dropLift" style="width:auto"> Lift available at drop</label>
+          <p class="error-text" id="dropFloor-err"></p>
+        </div>
+      </div>
+      <label style="font-weight:400"><input type="checkbox" id="parkingChk" style="width:auto"> Paid parking needed at pickup/drop</label>
+      <label style="font-weight:400"><input type="checkbox" id="tollChk" style="width:auto"> Route has a toll</label>
+      <label style="font-weight:400"><input type="checkbox" id="specialChk" style="width:auto"> Special handling (fragile / valuable goods)</label>
+    </fieldset>
     <div class="field" id="f-items">
       <label>Items to Shift *</label>
       <p class="hint">Add at least one item with quantity — at least one item is mandatory.</p>
@@ -223,14 +262,8 @@
     </div>
     <div class="fare" id="fareCard" aria-live="polite">
       <table>
-        <tbody>
-          <tr><td data-i18n="pg_create-booking_17">Distance</td><td id="fareDist">–</td></tr>
-          <tr><td>Base</td><td id="fareBase">–</td></tr>
-          <tr><td>Size charge</td><td id="fareSize">–</td></tr>
-          <tr><td>Weight charge</td><td id="fareWeight">–</td></tr>
-          <tr><td>Bulky / Items</td><td id="fareExtra">–</td></tr>
-          <tr><td data-i18n="pg_create-booking_18">Total fare</td><td id="fareTotal">–</td></tr>
-        </tbody>
+        <!-- Rows rendered from the server's itemized breakdown (renderFare). -->
+        <tbody id="fareRows"></tbody>
       </table>
     </div>
     <div class="controls">
@@ -282,6 +315,16 @@
   var weightKg = document.getElementById("weightKg");
   var itemCount = document.getElementById("itemCount");
   var bulkyChk = document.getElementById("bulkyChk");
+  // Extra services (pricing v3 — every charge is a separate fare line).
+  var helperCountEl = document.getElementById("helperCount");
+  var waitMinEl = document.getElementById("waitMin");
+  var pickupFloorEl = document.getElementById("pickupFloor");
+  var dropFloorEl = document.getElementById("dropFloor");
+  var pickupLiftEl = document.getElementById("pickupLift");
+  var dropLiftEl = document.getElementById("dropLift");
+  var parkingChk = document.getElementById("parkingChk");
+  var tollChk = document.getElementById("tollChk");
+  var specialChk = document.getElementById("specialChk");
   var estimateBtn = document.getElementById("estimateBtn");
   var bookBtn = document.getElementById("bookBtn");
   var fareCard = document.getElementById("fareCard");
@@ -488,6 +531,18 @@
     if(cnt === null){ setErr("f-count", "itemCount-err", true, "Enter item count between 1-100."); ok = false; }
     else setErr("f-count", "itemCount-err", false);
     var bulky = !!(bulkyChk && bulkyChk.checked);
+    var helpers = num(helperCountEl, 0, 10);
+    if(helpers === null){ setErr("f-helpers", "helperCount-err", true, "Enter 0-10 helpers."); ok = false; }
+    else setErr("f-helpers", "helperCount-err", false);
+    var waitMin = num(waitMinEl, 0, 600);
+    if(waitMin === null){ setErr("f-wait", "waitMin-err", true, "Enter waiting time between 0-600 minutes."); ok = false; }
+    else setErr("f-wait", "waitMin-err", false);
+    var pFloor = num(pickupFloorEl, 0, 60);
+    if(pFloor === null){ setErr("f-pfloor", "pickupFloor-err", true, "Enter a floor between 0-60."); ok = false; }
+    else setErr("f-pfloor", "pickupFloor-err", false);
+    var dFloor = num(dropFloorEl, 0, 60);
+    if(dFloor === null){ setErr("f-dfloor", "dropFloor-err", true, "Enter a floor between 0-60."); ok = false; }
+    else setErr("f-dfloor", "dropFloor-err", false);
     var desc = buildItemDescription();
     if(totalItemCount() < 1){
       setErr("f-items", "items-err", true, "Please add at least one item to shift (e.g. 1 Bed, 2 Boxes) with quantity — Items to Shift is mandatory.");
@@ -506,8 +561,56 @@
       goods_weight_kg: wt,
       item_count: Math.trunc(cnt),
       has_bulky_item: bulky,
-      item_description: desc
+      item_description: desc,
+      helper_count: Math.trunc(helpers),
+      helper_needed: helpers > 0,
+      waiting_minutes: Math.trunc(waitMin),
+      pickup_floor: Math.trunc(pFloor),
+      drop_floor: Math.trunc(dFloor),
+      pickup_has_lift: !!(pickupLiftEl && pickupLiftEl.checked),
+      drop_has_lift: !!(dropLiftEl && dropLiftEl.checked),
+      needs_parking: !!(parkingChk && parkingChk.checked),
+      toll_route: !!(tollChk && tollChk.checked),
+      special_handling: !!(specialChk && specialChk.checked)
     };
+  }
+
+  // Itemized fare from the server breakdown — every charge on its own line.
+  // Built with textContent (no innerHTML), so server text can't inject HTML.
+  function fareRow(label, value, cls){
+    var tr = document.createElement("tr");
+    if(cls) tr.className = cls;
+    var a = document.createElement("td"); a.textContent = label;
+    var b = document.createElement("td"); b.textContent = value;
+    tr.appendChild(a); tr.appendChild(b);
+    return tr;
+  }
+  function renderFare(body){
+    var rows = document.getElementById("fareRows");
+    rows.textContent = "";
+    var b = body.breakdown;
+    if(!b){ // older server: legacy flat fields only
+      rows.appendChild(fareRow("Distance", body.distance_km + " km"));
+      rows.appendChild(fareRow("Total fare", "Rs " + body.total, "total sep"));
+      return;
+    }
+    var add = function(label, v, cls){ rows.appendChild(fareRow(label, v, cls)); };
+    add("Base fare", rs(b.base_fare));
+    add("Distance " + b.distance_charge.km + " km × Rs " + b.distance_charge.rate_per_km + "/km", rs(b.distance_charge.amount));
+    add("Vehicle adjustment (" + (b.vehicle_adjustment.size_tier === "bada" ? "big" : "small") + ")", rs(b.vehicle_adjustment.amount));
+    add("Load adjustment", rs(b.load_adjustment.amount));
+    add("Weight " + b.load_adjustment.weight_kg + " kg", rs(b.load_adjustment.weight_charge), "sub");
+    add("Items (" + b.load_adjustment.item_count + ")", rs(b.load_adjustment.items_charge), "sub");
+    add("Bulky items", rs(b.load_adjustment.bulky_charge), "sub");
+    add("Helpers " + b.helper_charge.count + " × Rs " + b.helper_charge.rate, rs(b.helper_charge.amount));
+    if(b.fare_adjustment.amount) add(b.fare_adjustment.label, rs(b.fare_adjustment.amount));
+    b.other_charges.forEach(function(c){
+      var label = c.label + (c.quantity > 1 ? " (" + c.quantity + " × Rs " + c.rate + ")" : "");
+      add(label, c.amount ? rs(c.amount) : "Not added");
+    });
+    add("Subtotal", rs(b.subtotal), "sep");
+    add("Tax (" + b.tax.percent + "%)", rs(b.tax.amount));
+    add("Total fare", rs(b.total), "total sep");
   }
 
   function rs(v){ return (v === undefined || v === null || !isFinite(Number(v))) ? "–" : "Rs " + Number(v); }
@@ -525,28 +628,34 @@
         pickup: { lat: clean.pickup.lat, lng: clean.pickup.lng },
         drop: { lat: clean.drop.lat, lng: clean.drop.lng },
         vehicle_type: clean.vehicle_type,
-        helper_needed: false,
+        helper_needed: clean.helper_needed,
         vehicle_size_tier: clean.vehicle_size_tier,
         goods_weight_kg: clean.goods_weight_kg,
         item_count: clean.item_count,
-        has_bulky_item: clean.has_bulky_item
+        has_bulky_item: clean.has_bulky_item,
+        helper_count: clean.helper_count,
+        waiting_minutes: clean.waiting_minutes,
+        pickup_floor: clean.pickup_floor,
+        drop_floor: clean.drop_floor,
+        pickup_has_lift: clean.pickup_has_lift,
+        drop_has_lift: clean.drop_has_lift,
+        needs_parking: clean.needs_parking,
+        toll_route: clean.toll_route,
+        special_handling: clean.special_handling
       })
     }).then(readBody).then(function(result){
       if(result.status === 401){ window.location.href = "user-auth.html"; return; }
       if(result.status !== 200 || !result.body || result.body.ok !== true){
         var detail = result.body && result.body.details && result.body.details[0] && result.body.details[0].message;
+        if(result.status === 423 || (result.body && result.body.error === "maintenance_active")){
+          showAlert("err", "Bookings are paused for maintenance — " +
+            ((result.body && result.body.message) || "please check back shortly."));
+          return;
+        }
         showAlert("err", detail || "Could not calculate fare — please try again.");
         return;
       }
-      document.getElementById("fareDist").textContent =
-        (result.body.distance_km !== undefined ? result.body.distance_km + " km" : "–");
-      document.getElementById("fareBase").textContent = rs(result.body.base_fare);
-      document.getElementById("fareSize").textContent = rs(result.body.size_charge);
-      document.getElementById("fareWeight").textContent = rs(result.body.weight_charge);
-      var extra = (Number(result.body.bulky_charge) || 0) + (Number(result.body.items_charge) || 0);
-      document.getElementById("fareExtra").textContent = rs(extra);
-      document.getElementById("fareTotal").textContent =
-        (result.body.total !== undefined ? "Rs " + result.body.total : "–");
+      renderFare(result.body);
       fareCard.classList.add("show");
       showAlert("ok", "Live fare is ready — press Confirm Booking to proceed.");
     }).catch(function(){
@@ -569,6 +678,12 @@
   if(weightKg) weightKg.addEventListener("input", liveRefresh);
   if(itemCount) itemCount.addEventListener("input", liveRefresh);
   if(bulkyChk) bulkyChk.addEventListener("change", liveRefresh);
+  [helperCountEl, waitMinEl, pickupFloorEl, dropFloorEl].forEach(function(el){
+    if(el) el.addEventListener("input", liveRefresh);
+  });
+  [pickupLiftEl, dropLiftEl, parkingChk, tollChk, specialChk].forEach(function(el){
+    if(el) el.addEventListener("change", liveRefresh);
+  });
 
   // Booking pakki karo — success sirf backend 201 par, phir detail page.
   bookBtn.addEventListener("click", function(){

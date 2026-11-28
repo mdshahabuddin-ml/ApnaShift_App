@@ -24,6 +24,8 @@ process.env.TRACK_RATE_LIMIT_WINDOW_MS ??= '60000';
 process.env.NOTIFY_RATE_LIMIT_MAX ??= '10000';
 // Throttle tuned per-test via TRACK_MIN_INTERVAL_MS (read per-request).
 process.env.TRACK_MIN_INTERVAL_MS ??= '0';
+// Nominatim usage-policy gap is a production courtesy; tests must not queue.
+process.env.NOMINATIM_MIN_INTERVAL_MS ??= '0';
 // Fast bcrypt (12 rounds take 30s+ for the suite, 4 is faster with same logic).
 process.env.BCRYPT_ROUNDS ??= '4';
 

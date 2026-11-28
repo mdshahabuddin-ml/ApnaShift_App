@@ -39,7 +39,11 @@ a{color:inherit}
 
 /* ===== Header ===== */
 .site-header{background:var(--navy);color:#fff;position:sticky;top:0;z-index:60;box-shadow:0 1px 0 rgba(255,255,255,.08)}
-.site-header-inner{max-width:1360px;margin:0 auto;display:flex;align-items:center;gap:18px;padding:12px 28px}
+.site-header-inner{max-width:1360px;margin:0 auto;display:flex;align-items:center;gap:18px;padding:12px 28px;flex-wrap:wrap;row-gap:10px}
+/* flex-wrap: with browser zoom / Windows display scaling / the A+ text-size
+   control the single nowrap row grew wider than the window, clipping
+   "Get Started" and adding a horizontal page scrollbar. Wrapping keeps the
+   header inside the viewport at any zoom. */
 .site-brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;flex:0 0 auto}
 .logo-mark{width:52px;height:34px;flex:0 0 52px}
 .logo-text{font-family:"Plus Jakarta Sans",sans-serif;font-weight:800;font-size:1.55rem;line-height:1;letter-spacing:-.5px}
@@ -96,6 +100,8 @@ a{color:inherit}
 .nb-bell:hover{background:rgba(255,178,0,.20)}
 .nb-bell:focus-visible{outline:2px solid var(--yellow);outline-offset:2px}
 .nb-badge{position:absolute;top:-8px;right:-8px;min-width:20px;height:20px;border-radius:999px;background:#e02424;color:#fff;font-family:"Plus Jakarta Sans",sans-serif;font-weight:800;font-size:.68rem;display:grid;place-items:center;padding:0 5px;box-shadow:0 1px 6px rgba(0,0,0,.4)}
+/* display:grid above would override the hidden attribute -> red "0" always showed. */
+.nb-badge[hidden]{display:none}
 .nb-panel{position:absolute;top:calc(100% + 10px);right:0;width:min(340px,86vw);max-height:min(420px,70vh);overflow:auto;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 50px rgba(10,35,64,.25);z-index:80}
 .nb-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff}
 .nb-head strong{font-size:.92rem}

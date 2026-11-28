@@ -4,6 +4,7 @@ import { config } from './config.js';
 import { pool } from './db.js';
 import { startAnnouncementTicker } from './services/announcements.js';
 import { startReleaseTicker } from './services/appUpdates.js';
+import { startMonitoringTicker } from './services/monitoringTicker.js';
 
 // Auth is meaningless without JWT — do not start silently.
 if (!config.jwtSecret) {
@@ -22,6 +23,8 @@ const server = app.listen(config.port, () => {
   // Scheduled announcement + app-release pushes (30s tickers, in-process).
   startAnnouncementTicker();
   startReleaseTicker();
+  // Monitoring health checks -> typed alerts (DB/booking/payment/server).
+  startMonitoringTicker();
 });
 
 function shutdown(signal) {

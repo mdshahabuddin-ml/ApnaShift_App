@@ -15,6 +15,7 @@ import { driverRoutes as driverBookingRoutes } from './routes/driver.js';
 import { driversPublicRoutes } from './routes/driversPublic.js';
 import { enterpriseRoutes } from './routes/enterprise.js';
 import { geoRoutes } from './routes/geo.js';
+import { geoTileRoutes } from './routes/geoTiles.js';
 import { whatsappRoutes } from './routes/whatsapp.js';
 import { driverSettlementRoutes, adminSettlementRoutes } from './routes/settlements.js';
 import { mssqlRoutes } from './routes/mssql.js';
@@ -23,6 +24,9 @@ import { announcementsRoutes } from './routes/announcements.js';
 import { appUpdatesRoutes } from './routes/appUpdates.js';
 import { commissionRulesRoutes } from './routes/commissionRules.js';
 import { controlCenterRoutes } from './routes/controlCenter.js';
+import { pricingRoutes } from './routes/pricing.js';
+import { monitoringRoutes } from './routes/monitoring.js';
+import { monitorRequests } from './middleware/monitor.js';
 // Super-admin panel lives OUTSIDE the docker context (repo-root
 // super-admin-module/), so a static import crashes the production image
 // with ERR_MODULE_NOT_FOUND. Dynamic import + graceful skip: full repo
@@ -54,7 +58,7 @@ export function createApp() {
   // 'unsafe-inline' for scripts + styles (no inline event handlers exist).
   // connect-src must allow the production API + localhost (pages call the
   // API cross-origin in local testing) — else fetch() is CSP-blocked.
-  // Maps (Leaflet via unpkg + Geoapify/OSM tiles) need script + img access:
+  // Maps (Leaflet via unpkg + OpenStreetMap/CARTO tiles) need script + img access:
   // without these the tracking map and booking map-picker stay dead.
   // Everything else keeps helmet's strict defaults.
   app.use(
@@ -75,6 +79,10 @@ export function createApp() {
       origin: config.corsOrigin === '*' ? '*' : config.corsOrigin.split(',').map((s) => s.trim()),
     }),
   );
+  // Monitoring observer (error catalog + activity log + security alerts).
+  // Mounted before the JSON parser and rate limiters so malformed-JSON 400s
+  // and 429s are observed too. Runs on 'finish' — never delays a response.
+  app.use(monitorRequests);
   // verify keeps the raw bytes so /api/whatsapp/webhook can check Meta's
   // x-hub-signature-256 HMAC (must be over the exact body Meta sent).
   app.use(
@@ -100,6 +108,10 @@ export function createApp() {
   app.get('/favicon.ico', (req, res) => {
     res.status(204).end();
   });
+
+  // Map tiles (OpenStreetMap data via server). BEFORE the global /api limiter: one map
+  // view = 20-40 tile requests. The route carries its own per-IP limiter.
+  app.use('/api/geo/tiles', geoTileRoutes);
 
   // Basic abuse protection for all /api routes.
   app.use(
@@ -128,11 +140,15 @@ export function createApp() {
   // Settlement dashboard + payout calculator (control-center read models).
   // Same after-adminRoutes rule as above.
   app.use('/api/admin', controlCenterRoutes);
+  // System monitoring dashboard API (admin only; same after-adminRoutes rule).
+  app.use('/api/admin', monitoringRoutes);
   app.use('/api/drivers', driversPublicRoutes);
   app.use('/api/enterprise', enterpriseRoutes);
-  // Geoapify proxy (maps config + geocode autocomplete + routing).
-  // Auth-gated server-side so the provider key/quota stays protected.
+  // OpenStreetMap proxy (maps config + geocode autocomplete + routing).
+  // Auth-gated server-side so the free-but-policed upstreams stay protected.
   app.use('/api/geo', geoRoutes);
+  // Pricing engine v3: itemized quote + disclosed rates (public).
+  app.use('/api/pricing', pricingRoutes);
   // WhatsApp webhook (public — Meta calls it; no JWT by design).
   app.use('/api/whatsapp', whatsappRoutes);
   // MS SQL Server verification (read-only; PostgreSQL flows untouched).
@@ -149,12 +165,16 @@ export function createApp() {
 
   // 404 — unknown routes.
   app.use((req, res) => {
+    res.locals.unmatchedRoute = true; // one catalog row for all unknown URLs
     res.status(404).json({ ok: false, error: 'not_found' });
   });
 
   // Central error handler. Stack traces in development only; never secrets.
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {
+    // Hand the exception to the monitoring observer (catalogued on finish
+    // with its real identity — e.g. a DB ConnectionError -> Database alert).
+    res.locals.error = err;
     // Malformed JSON body: do not expose parser message (generic code).
     if (err.type === 'entity.parse.failed') {
       return res.status(400).json({ ok: false, error: 'invalid_json' });

@@ -9,6 +9,7 @@ import '../auth/session.dart';
 import '../models/booking.dart';
 import '../settings/app_settings.dart';
 import '../services/announcement_store.dart';
+import '../util/stable_hash.dart';
 import '../widgets/app_scaffold.dart';
 import 'booking_detail_screen.dart';
 import 'map_widgets.dart';
@@ -468,12 +469,8 @@ class _CreateBookingScreenState extends State<CreateBookingScreen> {
       _buildItemDescription(),
       _scheduledAt()?.toUtc().toIso8601String() ?? '',
     ].join('|');
-    var h = 0xcbf29ce484222325;
-    for (final u in parts.codeUnits) {
-      h ^= u;
-      h *= 0x100000001b3;
-    }
-    return 'flt-${h.toRadixString(16)}';
+    // Web-safe (no 64-bit int literals/overflow); same output on all platforms.
+    return 'flt-${stableHash64Hex(parts)}';
   }
 
   Future<void> _confirm() async {
