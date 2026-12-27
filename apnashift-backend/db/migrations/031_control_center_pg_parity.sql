@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS admin_settings (
   value_type VARCHAR(20) NOT NULL DEFAULT 'string'
     CHECK (value_type IN ('string', 'number', 'boolean', 'json')),
   category VARCHAR(40) NOT NULL DEFAULT 'general'
-    CHECK (category IN ('general', 'finance', 'settlement', 'commission', 'reconciliation', 'notifications', 'security')),
+    CHECK (category IN ('general', 'finance', 'settlement', 'commission', 'reconciliation', 'notifications', 'security', 'pricing')),
   description VARCHAR(500) NULL,
   updated_by UUID NULL REFERENCES admins (id) ON DELETE SET NULL,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()

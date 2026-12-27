@@ -388,7 +388,7 @@ authRoutes.post('/reset-password', authLimiter, async (req, res, next) => {
         return res.status(400).json({ ok: false, error: 'invalid_reset_token' });
       }
       if (row.attempts >= EMAIL_RESET_MAX_ATTEMPTS) {
-        await query('UPDATE password_reset_tokens SET used = 1 WHERE id = $1', [row.id]);
+        await query('UPDATE password_reset_tokens SET used = TRUE WHERE id = $1', [row.id]);
         return res.status(400).json({ ok: false, error: 'invalid_reset_token' });
       }
       const okApply = await applyNewPassword(row.phone, new_password);
@@ -397,7 +397,7 @@ authRoutes.post('/reset-password', authLimiter, async (req, res, next) => {
         return res.status(400).json({ ok: false, error: 'invalid_reset_token' });
       }
       // Single-use.
-      await query('UPDATE password_reset_tokens SET used = 1 WHERE id = $1', [row.id]);
+      await query('UPDATE password_reset_tokens SET used = TRUE WHERE id = $1', [row.id]);
       return res.json({ ok: true });
     }
 
