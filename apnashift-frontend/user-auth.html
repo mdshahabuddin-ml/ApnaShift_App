@@ -370,23 +370,41 @@ html[data-theme="dark"] .card-title .t-brand{color:#f0f4fa}
 
 <div class="modal-backdrop" id="forgotModal" role="dialog" aria-modal="true" aria-labelledby="forgotTitle">
   <div class="modal">
-    <h2 id="forgotTitle" data-i18n="pg_user_auth_28">Password reset (OTP — FREE)</h2>
-    <p class="hint" data-i18n="pg_user_auth_29">A 6-digit OTP will be sent to your registered mobile number (valid for 10 minutes). Generating an OTP is free — until the SMS provider is connected, the OTP is shown in the console/test response in development.</p>
-    <div id="otpStep1">
-      <label for="otpPhone" data-i18n="pg_user_auth_30">Registered mobile number</label>
-      <input type="tel" id="otpPhone" inputmode="numeric" maxlength="15" placeholder="9876543210" data-i18n-ph="pg_user_auth_31">
-      <div style="margin-top:8px"><button type="button" class="ghost-btn" id="otpSendBtn" data-i18n="pg_user_auth_32">Send OTP</button></div>
+    <h2 id="forgotTitle">Reset your password</h2>
+    <p class="hint">Use your security questions or an email reset link — no OTP required.</p>
+    <div id="fpStep1">
+      <label for="otpPhone">Registered mobile number</label>
+      <input type="tel" id="otpPhone" inputmode="numeric" maxlength="15" placeholder="9876543210">
+      <div style="margin-top:8px"><button type="button" class="ghost-btn" id="fpContinueBtn">Continue</button></div>
     </div>
-    <div id="otpStep2" style="display:none;margin-top:10px">
-      <label for="otpCode" data-i18n="pg_user_auth_33">6-digit OTP</label>
-      <input type="text" id="otpCode" inputmode="numeric" maxlength="6" placeholder="123456" data-i18n-ph="pg_user_auth_34">
-      <label for="otpNewPass" style="margin-top:8px" data-i18n="pg_user_auth_35">New password (min. 8 characters)</label>
-      <input type="password" id="otpNewPass" maxlength="128" placeholder="New password" data-i18n-ph="pg_user_auth_36">
-      <div style="margin-top:8px"><button type="button" class="ghost-btn" id="otpResetBtn" data-i18n="pg_user_auth_37">Reset password</button></div>
+    <div id="fpMethods" style="display:none;margin-top:10px">
+      <p class="hint">Choose a recovery method:</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+        <button type="button" class="ghost-btn" id="fpQuestionsBtn" style="display:none">Security questions</button>
+        <button type="button" class="ghost-btn" id="fpEmailBtn" style="display:none">Email reset link</button>
+      </div>
+      <p class="hint" id="fpEmailMasked" style="display:none;margin-top:6px"></p>
+    </div>
+    <div id="fpQuestionsStep" style="display:none;margin-top:10px">
+      <div id="fpQuestionsList"></div>
+      <label for="fpAns1">Answer 1</label>
+      <input type="text" id="fpAns1" autocomplete="off" maxlength="120">
+      <label for="fpAns2" style="margin-top:8px">Answer 2</label>
+      <input type="text" id="fpAns2" autocomplete="off" maxlength="120">
+      <label for="fpNewPass" style="margin-top:8px">New password (min. 8 characters)</label>
+      <input type="password" id="fpNewPass" maxlength="128" placeholder="New password" autocomplete="new-password">
+      <div style="margin-top:8px"><button type="button" class="ghost-btn" id="fpResetQBtn">Reset password</button></div>
+    </div>
+    <div id="fpEmailStep" style="display:none;margin-top:10px">
+      <p class="hint" id="fpEmailMsg">If an account exists for that number, a reset link has been sent to its email address.</p>
+      <div id="fpDebugLinkWrap" style="display:none;margin-top:8px">
+        <a id="fpDebugLink" href="#" target="_blank" rel="noopener">Open reset link (development)</a>
+      </div>
+      <div style="margin-top:8px"><button type="button" class="ghost-btn" id="fpEmailBackBtn">Back</button></div>
     </div>
     <p class="error-text" id="otpMsg" aria-live="polite"></p>
-    <p class="hint">Didn't receive the OTP? Message us on WhatsApp <strong id="supportNumberText">918757160137</strong> — <a id="forgotWaLink" href="#" target="_blank" rel="noopener" data-i18n="pg_user_auth_38">Message on WhatsApp</a></p>
-    <br><button type="button" class="ghost-btn" id="forgotClose" data-i18n="pg_user_auth_39">Close</button>
+    <p class="hint">Need help? Message us on WhatsApp <strong id="supportNumberText">918757160137</strong> — <a id="forgotWaLink" href="#" target="_blank" rel="noopener">Message on WhatsApp</a></p>
+    <br><button type="button" class="ghost-btn" id="forgotClose">Close</button>
   </div>
 </div>
 </main>
@@ -625,22 +643,41 @@ html[data-theme="dark"] .card-title .t-brand{color:#f0f4fa}
     return cleaned;
   }
 
-  // Self-service OTP reset (zero-cost: generate FREE, dev me console/debug_otp).
+  // Self-service password reset — security questions OR email link (NO OTP).
   // Support number matches OWNER_WHATSAPP in help.html (with country code, no +).
   var SUPPORT_WHATSAPP = "918757160137";
   document.getElementById("supportNumberText").textContent = SUPPORT_WHATSAPP;
   var forgotModal = document.getElementById("forgotModal");
   var otpPhone = document.getElementById("otpPhone");
-  var otpCode = document.getElementById("otpCode");
-  var otpNewPass = document.getElementById("otpNewPass");
-  var otpStep2 = document.getElementById("otpStep2");
   var otpMsg = document.getElementById("otpMsg");
-  var otpSendBtn = document.getElementById("otpSendBtn");
-  var otpResetBtn = document.getElementById("otpResetBtn");
+  var fpContinueBtn = document.getElementById("fpContinueBtn");
+  var fpMethods = document.getElementById("fpMethods");
+  var fpQuestionsBtn = document.getElementById("fpQuestionsBtn");
+  var fpEmailBtn = document.getElementById("fpEmailBtn");
+  var fpEmailMasked = document.getElementById("fpEmailMasked");
+  var fpQuestionsStep = document.getElementById("fpQuestionsStep");
+  var fpQuestionsList = document.getElementById("fpQuestionsList");
+  var fpAns1 = document.getElementById("fpAns1");
+  var fpAns2 = document.getElementById("fpAns2");
+  var fpNewPass = document.getElementById("fpNewPass");
+  var fpResetQBtn = document.getElementById("fpResetQBtn");
+  var fpEmailStep = document.getElementById("fpEmailStep");
+  var fpEmailMsg = document.getElementById("fpEmailMsg");
+  var fpDebugLinkWrap = document.getElementById("fpDebugLinkWrap");
+  var fpDebugLink = document.getElementById("fpDebugLink");
+  var fpEmailBackBtn = document.getElementById("fpEmailBackBtn");
+  var fpPhoneVal = "";
+  var fpQuestions = [];
   function otpSay(msg, isErr){
     otpMsg.style.display = msg ? "block" : "none";
     otpMsg.style.color = isErr ? "var(--red)" : "var(--green)";
     otpMsg.textContent = msg || "";
+  }
+  function fpShow(id){
+    ["fpStep1","fpMethods","fpQuestionsStep","fpEmailStep"].forEach(function(x){
+      var el = document.getElementById(x);
+      if(el) el.style.display = (x === id) ? "block" : "none";
+    });
   }
   function openForgotModal(phone){
     var msg = "Hello! Please help me reset my ApnaShift password." +
@@ -649,6 +686,13 @@ html[data-theme="dark"] .card-title .t-brand{color:#f0f4fa}
       "https://wa.me/" + SUPPORT_WHATSAPP + "?text=" + encodeURIComponent(msg);
     try { if(phone && otpPhone && !otpPhone.value) otpPhone.value = phone; } catch(e){}
     otpSay("");
+    fpQuestionsBtn.style.display = "none";
+    fpEmailBtn.style.display = "none";
+    fpEmailMasked.style.display = "none";
+    fpQuestionsStep.style.display = "none";
+    fpEmailStep.style.display = "none";
+    fpDebugLinkWrap.style.display = "none";
+    fpShow("fpStep1");
     forgotModal.classList.add("show");
   }
   function closeForgotModal(){ forgotModal.classList.remove("show"); }
@@ -665,40 +709,95 @@ html[data-theme="dark"] .card-title .t-brand{color:#f0f4fa}
   document.addEventListener("keydown", function(ev){
     if(ev.key === "Escape" && forgotModal.classList.contains("show")) closeForgotModal();
   });
-  function cleanOtpPhone(v){ return cleanPhone(v); }
-  otpSendBtn.addEventListener("click", function(){
-    var p = cleanOtpPhone(otpPhone.value);
+  fpContinueBtn.addEventListener("click", function(){
+    var p = cleanPhone(otpPhone.value);
     if(!PHONE_RE.test(p)){ otpSay("Enter a valid 10-digit mobile number.", true); return; }
-    otpSay("Sending OTP…", false);
-    otpSendBtn.disabled = true;
-    postJSON("/api/auth/forgot-password", { phone: p }).then(function(r){
+    fpPhoneVal = p;
+    otpSay("Checking recovery options…", false);
+    fpContinueBtn.disabled = true;
+    postJSON("/api/auth/reset-methods", { phone: p }).then(function(r){
       if(r.status === 429){ otpSay("Too many attempts — please try again after 15 minutes.", true); return; }
-      if(!r.body || r.body.ok !== true){ otpSay("The OTP could not be sent — please try again.", true); return; }
-      otpStep2.style.display = "block";
-      otpSay(r.body.debug_otp ? ("Development OTP (free, no SMS sent): " + r.body.debug_otp) : "OTP has been sent — please use it within 10 minutes. If you don't receive it, contact us on WhatsApp.", false);
+      if(!r.body || r.body.ok !== true){ otpSay("Could not check recovery options — please try again.", true); return; }
+      var hasQ = !!r.body.has_security_questions;
+      var hasE = !!r.body.has_email;
+      if(!hasQ && !hasE){
+        otpSay("No recovery method is set for this number. Contact support on WhatsApp.", true);
+        return;
+      }
+      fpQuestionsBtn.style.display = hasQ ? "" : "none";
+      fpEmailBtn.style.display = hasE ? "" : "none";
+      if(hasE && r.body.email_masked){
+        fpEmailMasked.textContent = "Reset link will be sent to " + r.body.email_masked;
+        fpEmailMasked.style.display = "block";
+      }
+      otpSay("");
+      fpShow("fpMethods");
     }).catch(function(){ otpSay("Network error — please check your connection and try again.", true); })
-    .then(function(){ otpSendBtn.disabled = false; });
+    .then(function(){ fpContinueBtn.disabled = false; });
   });
-  otpResetBtn.addEventListener("click", function(){
-    var p = cleanOtpPhone(otpPhone.value);
-    var code = String((otpCode.value || "").trim());
-    var np = String(otpNewPass.value || "");
-    if(!PHONE_RE.test(p)){ otpSay("Enter a valid mobile number.", true); return; }
-    if(!/^\d{6}$/.test(code)){ otpSay("Enter the 6-digit OTP.", true); return; }
+  fpQuestionsBtn.addEventListener("click", function(){
+    otpSay("Loading questions…", false);
+    postJSON("/api/auth/forgot-password", { phone: fpPhoneVal, method: "questions" }).then(function(r){
+      if(r.status === 429){ otpSay("Too many attempts — please try again after 15 minutes.", true); return; }
+      if(!r.body || r.body.ok !== true || !r.body.questions){
+        otpSay("Security questions are not set for this number.", true);
+        return;
+      }
+      fpQuestions = r.body.questions;
+      fpQuestionsList.innerHTML = fpQuestions.map(function(q, i){
+        return '<p class="hint" style="margin:6px 0 2px"><strong>' + (i+1) + '.</strong> ' +
+          String(q.text || "").replace(/</g, "&lt;") + "</p>";
+      }).join("");
+      fpAns1.value = ""; fpAns2.value = ""; fpNewPass.value = "";
+      otpSay("");
+      fpShow("fpQuestionsStep");
+    }).catch(function(){ otpSay("Network error — please check your connection and try again.", true); });
+  });
+  fpResetQBtn.addEventListener("click", function(){
+    var a1 = String(fpAns1.value || "").trim();
+    var a2 = String(fpAns2.value || "").trim();
+    var np = String(fpNewPass.value || "");
+    if(!a1 || !a2){ otpSay("Please answer both questions.", true); return; }
     if(np.length < 8){ otpSay("New password must be at least 8 characters.", true); return; }
     otpSay("Resetting password…", false);
-    otpResetBtn.disabled = true;
-    postJSON("/api/auth/reset-password", { phone: p, otp: code, new_password: np }).then(function(r){
+    fpResetQBtn.disabled = true;
+    postJSON("/api/auth/reset-password", {
+      phone: fpPhoneVal, method: "questions", answers: [a1, a2], new_password: np
+    }).then(function(r){
       if(r.status === 200 && r.body && r.body.ok === true){
         otpSay("Your password has been reset — please log in.", false);
-        try { lphone.value = otpPhone.value; } catch(e){}
+        try { lphone.value = fpPhoneVal; } catch(e){}
         setTimeout(closeForgotModal, 1500);
         return;
       }
       if(r.status === 429){ otpSay("Too many attempts — please try again after 15 minutes.", true); return; }
-      otpSay("Incorrect or expired OTP — please request a new OTP.", true);
+      if(r.body && r.body.error === "invalid_answers"){ otpSay("One or more answers is incorrect.", true); return; }
+      otpSay("Could not reset password — please try again.", true);
     }).catch(function(){ otpSay("Network error — please check your connection and try again.", true); })
-    .then(function(){ otpResetBtn.disabled = false; });
+    .then(function(){ fpResetQBtn.disabled = false; });
+  });
+  fpEmailBtn.addEventListener("click", function(){
+    otpSay("Sending reset link…", false);
+    fpEmailBtn.disabled = true;
+    postJSON("/api/auth/forgot-password", { phone: fpPhoneVal, method: "email" }).then(function(r){
+      if(r.status === 429){ otpSay("Too many attempts — please try again after 15 minutes.", true); return; }
+      if(!r.body || r.body.ok !== true){ otpSay("Could not send the reset link — please try again.", true); return; }
+      otpSay("");
+      if(r.body.debug_reset_link){
+        fpEmailMsg.textContent = "Development mode: open the link below (no real email was sent).";
+        fpDebugLink.href = r.body.debug_reset_link;
+        fpDebugLinkWrap.style.display = "block";
+      } else {
+        fpEmailMsg.textContent = "If an account exists for that number, a reset link has been sent to its email address. The link expires in 30 minutes.";
+        fpDebugLinkWrap.style.display = "none";
+      }
+      fpShow("fpEmailStep");
+    }).catch(function(){ otpSay("Network error — please check your connection and try again.", true); })
+    .then(function(){ fpEmailBtn.disabled = false; });
+  });
+  fpEmailBackBtn.addEventListener("click", function(){
+    otpSay("");
+    fpShow("fpMethods");
   });
 
   // ---------- LOGIN ----------

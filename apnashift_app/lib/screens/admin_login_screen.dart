@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../auth/admin_session.dart';
-import '../config/api_config.dart';
 import '../settings/app_settings.dart';
+import '../util/user_error.dart';
 import '../widgets/app_scaffold.dart';
 import 'admin_home.dart';
 import 'staff_login_screen.dart';
@@ -30,11 +30,11 @@ String _friendly(String code) {
     case 'not_staff':
       return 'This account is not a staff account.';
     case 'network_error':
-      return 'Unable to connect to the server. Is the server running at $apiBaseUrl? Emulator: --dart-define=API_BASE_URL=$apiLocalEmulatorUrl; phone: run-phone.ps1 (or --dart-define=API_BASE_URL=http://<laptop-LAN-IP>:3000).';
+      return networkErrorMessage();
     case 'api_base_url_missing':
-      return 'API URL is not set — run with flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000 (emulator) or http://<laptop-LAN-IP>:3000 (phone).';
+      return apiBaseUrlMissingMessage();
     default:
-      return 'Login failed ($code). Try again.';
+      return unknownErrorMessage(code, fallback: 'Login failed. Try again.');
   }
 }
 

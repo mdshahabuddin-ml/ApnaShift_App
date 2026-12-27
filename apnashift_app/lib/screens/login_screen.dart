@@ -1,10 +1,10 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../api/api_client.dart';
 import '../auth/admin_session.dart';
 import '../auth/session.dart';
 import '../settings/app_settings.dart';
+import '../util/user_error.dart';
+import '../widgets/password_reset_panel.dart';
 import 'admin_login_screen.dart';
 import 'staff_login_screen.dart';
 
@@ -16,11 +16,20 @@ const _muted = Color(0xFF5B6B82);
 const _line = Color(0xFFD9E1EC);
 const _red = Color(0xFFD93025);
 
+/// Preset security questions — must match backend SECURITY_QUESTIONS keys.
+const securityQuestionPresets = [
+  ('first_school', 'What was the name of your first school?'),
+  ('birth_city', 'What city were you born in?'),
+  ('pet_name', 'What was the name of your first pet?'),
+  ('mother_maiden', "What is your mother's maiden name?"),
+  ('first_job', 'What was the name of your first job?'),
+];
+
 /// Customer login — desktop reference (user-auth.html) ka mobile adaptation:
 /// navy/yellow branding, promo section, Login/Create Account tabs, +91 phone,
-/// password show/hide, "Keep me logged in", Forgot Password, error banner.
-/// Backend flow unchanged: Session.login/register + OTP reset + wrong_role
-/// guard (driver/staff numbers turant logout — customer-only app).
+/// password show/hide, "Keep me logged in", Forgot Password (security
+/// questions / email link — NO OTP), error banner.
+/// Backend flow: Session.login/register + wrong_role guard.
 class LoginScreen extends StatefulWidget {
   final Session session;
   final AdminSession? adminSession;
@@ -44,14 +53,18 @@ String _friendly(String code) {
       return 'This number belongs to a driver/staff member. In the customer app, log in with a customer number (staff should use the web panel).';
     case 'phone_taken':
       return 'This number is already registered — tap Login.';
+    case 'email_taken':
+      return 'That email is already used by another account.';
     case 'network_error':
-      return 'Unable to connect to the server. Check your network and the server URL.';
+      return networkErrorMessage();
     case 'api_base_url_missing':
-      return 'API URL is not set. Run flutter run with --dart-define=API_BASE_URL=http://10.0.2.2:3000 (emulator) or http://<laptop-LAN-IP>:3000 (phone).';
-    case 'invalid_otp':
-      return 'Incorrect or expired OTP. You have 5 attempts within 10 minutes.';
-    case 'otp_unavailable':
-      return 'Password reset is temporarily unavailable. Please try again later.';
+      return apiBaseUrlMissingMessage();
+    case 'security_questions_not_set':
+      return 'No security questions set for this number.';
+    case 'invalid_answers':
+      return 'Those answers don\'t match. Try again.';
+    case 'invalid_reset_token':
+      return 'This reset link is invalid or expired.';
     case 'delivery_otp_required':
       return 'The customer must share the 6-digit delivery code from their app.';
     case 'otp_invalid':
@@ -63,7 +76,8 @@ String _friendly(String code) {
     case 'update_required':
       return 'Please update the app to continue.';
     default:
-      return 'Login failed ($code). Check your network and the server URL.';
+      return unknownErrorMessage(code,
+          fallback: 'Login failed. Check your number and password, then try again.');
   }
 }
 
@@ -78,38 +92,27 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _nameError;
   String? _phoneError;
   String? _passError;
+  String? _emailError;
   bool _busy = false;
-  // OTP reset (user-auth.html modal parity) — sirf login mode me.
-  bool _otpMode = false;
-  final _otpPhone = TextEditingController();
-  final _otp = TextEditingController();
-  final _newPass = TextEditingController();
-  // OTP resend cooldown (seconds)
-  int _otpResendCooldown = 0;
-  Timer? _otpResendTimer;
+  // Forgot password (security questions / email — NO OTP) — sirf login mode.
+  bool _resetMode = false;
+  // Register: optional email + optional 2 security questions.
+  final _email = TextEditingController();
+  final _q1 = TextEditingController();
+  final _q2 = TextEditingController();
+  String? _q1Key;
+  String? _q2Key;
+  bool _showRecoverySetup = false;
 
   @override
   void dispose() {
     _name.dispose();
     _phone.dispose();
     _pass.dispose();
-    _otpPhone.dispose();
-    _otp.dispose();
-    _newPass.dispose();
-    _otpResendTimer?.cancel();
+    _email.dispose();
+    _q1.dispose();
+    _q2.dispose();
     super.dispose();
-  }
-
-  void _startResendCooldown() {
-    _otpResendTimer?.cancel();
-    _otpResendTimer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted) { t.cancel(); return; }
-      if (_otpResendCooldown > 0) {
-        setState(() => _otpResendCooldown--);
-      } else {
-        t.cancel();
-      }
-    });
   }
 
   bool _validPhone(String d) => RegExp(r'^[6-9][0-9]{9}$').hasMatch(d);
@@ -121,12 +124,16 @@ class _LoginScreenState extends State<LoginScreen> {
     return d;
   }
 
+  bool _validEmail(String v) =>
+      RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(v.trim());
+
   Future<void> _go() async {
     final phone = _normalizePhone(_phone.text);
     setState(() {
       _nameError = null;
       _phoneError = null;
       _passError = null;
+      _emailError = null;
       _error = null;
     });
     var bad = false;
@@ -146,6 +153,25 @@ class _LoginScreenState extends State<LoginScreen> {
       _passError = 'Password must be at least 8 characters.';
       bad = true;
     }
+    if (_registerMode && _email.text.trim().isNotEmpty && !_validEmail(_email.text)) {
+      _emailError = 'Enter a valid email address.';
+      bad = true;
+    }
+    // Security questions: agar ek bhi bhara hai to dono + alag keys zaroori.
+    if (_registerMode && _showRecoverySetup) {
+      final a1 = _q1.text.trim();
+      final a2 = _q2.text.trim();
+      final partial = (a1.isNotEmpty || a2.isNotEmpty || _q1Key != null || _q2Key != null);
+      if (partial) {
+        if (_q1Key == null || _q2Key == null || _q1Key == _q2Key) {
+          _error = 'Pick 2 different security questions.';
+          bad = true;
+        } else if (a1.length < 2 || a2.length < 2) {
+          _error = 'Answer both security questions (2+ characters each).';
+          bad = true;
+        }
+      }
+    }
     if (bad) {
       setState(() {});
       return;
@@ -156,14 +182,31 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     String? err;
     try {
-      err = _registerMode
-          ? await widget.session.register(
-              name: _name.text.trim(),
-              phone: phone,
-              password: _pass.text,
-              persist: _keepLoggedIn)
-          : await widget.session.login(
-              phone: phone, password: _pass.text, persist: _keepLoggedIn);
+      if (_registerMode) {
+        List<Map<String, String>>? qs;
+        if (_showRecoverySetup &&
+            _q1Key != null &&
+            _q2Key != null &&
+            _q1Key != _q2Key &&
+            _q1.text.trim().length >= 2 &&
+            _q2.text.trim().length >= 2) {
+          qs = [
+            {'question_key': _q1Key!, 'answer': _q1.text.trim()},
+            {'question_key': _q2Key!, 'answer': _q2.text.trim()},
+          ];
+        }
+        err = await widget.session.register(
+          name: _name.text.trim(),
+          phone: phone,
+          password: _pass.text,
+          email: _email.text.trim().isEmpty ? null : _email.text.trim(),
+          securityQuestions: qs,
+          persist: _keepLoggedIn,
+        );
+      } else {
+        err = await widget.session.login(
+            phone: phone, password: _pass.text, persist: _keepLoggedIn);
+      }
     } catch (_) {
       err = 'network_error';
     }
@@ -184,81 +227,11 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
-  Future<void> _sendOtp() async {
-    // Validate and prefill from main phone field if empty.
-    final phone = _normalizePhone(_otpPhone.text.isEmpty ? _phone.text : _otpPhone.text);
-    if (!_validPhone(phone)) {
-      setState(() => _error = 'Enter a valid 10-digit mobile number.');
-      return;
-    }
-    if (_otpPhone.text.isEmpty) {
-      _otpPhone.text = phone; // prefill for user
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-      _otpResendCooldown = 60; // start cooldown
-      _startResendCooldown();
-    });
-    try {
-      final d = await widget.session.api.post('/api/auth/forgot-password',
-          body: {'phone': phone});
-      if (!mounted) return;
-      setState(() => _busy = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(d['debug_otp'] != null
-              ? 'OTP: ${d['debug_otp']} (dev mode)'
-              : 'OTP sent — check SMS/WhatsApp.')));
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = _friendly(e.code);
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = _friendly('network_error');
-      });
-    }
-  }
-
-  Future<void> _reset() async {
-    if (_newPass.text.length < 8) {
-      setState(() => _error = 'New password must be at least 8 characters.');
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await widget.session.api.post('/api/auth/reset-password', body: {
-        'phone': _normalizePhone(_otpPhone.text),
-        'otp': _otp.text.trim(),
-        'new_password': _newPass.text,
-      });
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _otpMode = false;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Password reset — now log in.')));
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = _friendly(e.code);
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = _friendly('network_error');
-      });
-    }
+  void _resetDone() {
+    if (!mounted) return;
+    setState(() => _resetMode = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Password reset — now log in.')));
   }
 
   @override
@@ -460,6 +433,85 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
           if (_registerMode) const SizedBox(height: 12),
+          if (_registerMode) ...[
+            TextField(
+              controller: _email,
+              keyboardType: TextInputType.emailAddress,
+              autocorrect: false,
+              decoration: InputDecoration(
+                labelText: 'Email (optional)',
+                hintText: 'For password reset links',
+                prefixIcon: const Icon(Icons.email_outlined),
+                border: const OutlineInputBorder(),
+                errorText: _emailError,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Theme(
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                initiallyExpanded: _showRecoverySetup,
+                onExpansionChanged: (v) => setState(() => _showRecoverySetup = v),
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: const EdgeInsets.only(bottom: 8),
+                title: const Text(
+                  'Set up password recovery (optional)',
+                  style: TextStyle(
+                      fontWeight: FontWeight.w700, fontSize: 13, color: navy),
+                ),
+                subtitle: const Text(
+                  '2 security questions — reset your password without OTP',
+                  style: TextStyle(color: _muted, fontSize: 11),
+                ),
+                children: [
+                  DropdownButtonFormField<String>(
+                    initialValue: _q1Key,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Question 1 *',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      for (final (key, text) in securityQuestionPresets)
+                        DropdownMenuItem(value: key, child: Text(text, style: const TextStyle(fontSize: 13))),
+                    ],
+                    onChanged: (v) => setState(() => _q1Key = v),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _q1,
+                    decoration: const InputDecoration(
+                      labelText: 'Answer 1 *',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: _q2Key,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Question 2 *',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      for (final (key, text) in securityQuestionPresets)
+                        DropdownMenuItem(value: key, child: Text(text, style: const TextStyle(fontSize: 13))),
+                    ],
+                    onChanged: (v) => setState(() => _q2Key = v),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _q2,
+                    decoration: const InputDecoration(
+                      labelText: 'Answer 2 *',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+          ],
           const Text('Phone number *',
               style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: navy)),
           const SizedBox(height: 6),
@@ -528,7 +580,7 @@ class _LoginScreenState extends State<LoginScreen> {
               const Spacer(),
               if (!_registerMode)
                 TextButton(
-                  onPressed: () => setState(() => _otpMode = !_otpMode),
+                  onPressed: () => setState(() => _resetMode = !_resetMode),
                   child: const Text('Forgot password?'),
                 ),
             ],
@@ -550,59 +602,17 @@ class _LoginScreenState extends State<LoginScreen> {
                 : Text(_registerMode ? 'Create Account  →' : 'Login  →',
                     style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
           ),
-          if (!_registerMode && _otpMode) ...[
+          if (!_registerMode && _resetMode) ...[
             const SizedBox(height: 12),
-            TextField(
-              controller: _otpPhone,
-              keyboardType: TextInputType.phone,
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(RegExp(r'[0-9 ]')),
-              ],
-              decoration: const InputDecoration(
-                labelText: 'OTP mobile number',
-                border: OutlineInputBorder(),
-              ),
-            ),
+            const Divider(),
             const SizedBox(height: 8),
-            ElevatedButton(
-              onPressed: (_busy || _otpResendCooldown > 0) ? null : _sendOtp,
-              style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.white24,
-                  foregroundColor: navy),
-              child: Text(_otpResendCooldown > 0
-                  ? 'Resend OTP (${_otpResendCooldown}s)'
-                  : 'Send OTP'),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _otp,
-              keyboardType: TextInputType.number,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(6),
-              ],
-              decoration: const InputDecoration(
-                labelText: 'OTP (6-digit)',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _newPass,
-              obscureText: true,
-              decoration: const InputDecoration(
-                labelText: 'New password (8+)',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 8),
-            ElevatedButton(
-              onPressed: _busy ? null : _reset,
-              style: ElevatedButton.styleFrom(
-                  backgroundColor: yellow, foregroundColor: navy),
-              child: const Text('Reset password',
-                  style: TextStyle(fontWeight: FontWeight.w800)),
-            ),
+            const Text('Reset your password',
+                style: TextStyle(fontWeight: FontWeight.w800, color: navy, fontSize: 15)),
+            const SizedBox(height: 4),
+            const Text('No OTP — use security questions or an email link.',
+                style: TextStyle(color: _muted, fontSize: 12)),
+            const SizedBox(height: 10),
+            PasswordResetPanel(api: widget.session.api, onDone: _resetDone),
           ],
           const SizedBox(height: 12),
           const Row(
