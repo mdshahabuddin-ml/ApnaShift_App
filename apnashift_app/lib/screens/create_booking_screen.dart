@@ -10,6 +10,7 @@ import '../models/booking.dart';
 import '../settings/app_settings.dart';
 import '../services/announcement_store.dart';
 import '../util/stable_hash.dart';
+import '../util/user_error.dart';
 import '../widgets/app_scaffold.dart';
 import 'booking_detail_screen.dart';
 import 'map_widgets.dart';
@@ -596,7 +597,7 @@ class _CreateBookingScreenState extends State<CreateBookingScreen> {
         case 'missing_token':
           return 'Your session has expired — please log in again.';
         case 'api_base_url_missing':
-          return 'API URL is not set — use flutter run --dart-define=API_BASE_URL=http://<laptop-LAN-IP>:3000 (phone) or http://10.0.2.2:3000 (emulator).';
+          return apiBaseUrlMissingMessage();
         case 'idempotency_conflict':
           return 'A booking from this form has already been processed — change the details and confirm again.';
         case 'maintenance_active':
@@ -607,7 +608,7 @@ class _CreateBookingScreenState extends State<CreateBookingScreen> {
         case 'server_error':
           return 'Server error — the booking was not saved. Check My Bookings (it sometimes gets created), try again without the date, or the backend needs an update (production is outdated).';
         default:
-          return 'Booking failed (${e.code}). Try again.';
+          return unknownErrorMessage(e.code, fallback: 'Booking failed. Try again.');
       }
     }
     return 'Unable to connect to the server. Check your network and the server.';

@@ -31,12 +31,16 @@ Response `200`: `{ "ok": true, "db": "up" }`. DB down to `500 server_error`.
 
 ### POST /api/auth/register (user, rate limited)
 Body: `{ "name": "Rahul Sharma", "phone": "98765 43210", "password": "password123" }`
-(password min 8). Response `201`:
+(password min 8). Optional recovery fields: `email` (string) and
+`security_questions: [{ question_key, answer }, …]` — exactly 2, preset keys
+`first_school | birth_city | pet_name | mother_maiden | first_job`.
+Response `201`:
 ```json
 { "ok": true, "token": "<JWT>",
   "user": { "id": "<uuid>", "name": "Rahul Sharma", "phone": "9876543210", "role": "user" } }
 ```
-Duplicate phone: `409 phone_taken`. Galat input: `400 validation_failed` + `details`.
+Duplicate phone: `409 phone_taken`. Duplicate email: `409 email_taken`.
+Galat input: `400 validation_failed` + `details`.
 
 ### POST /api/auth/login (rate limited)
 Body: `{ "phone": "9876543210", "password": "password123" }`. Phone jis table
@@ -51,6 +55,40 @@ Galat phone/password: `401 invalid_credentials` (dono me same).
 ### GET /api/auth/me (token)
 Response `200`: `{ "ok": true, "user": { ...apna profile... } }`.
 Bina/galat token: `401 missing_token` / `invalid_token`.
+
+### PATCH /api/auth/me (token) — email set/change
+Body: `{ "email": "rahul@example.com" }`. Response `200`
+`{ ok: true, user: { email } }`. Duplicate: `409 email_taken`.
+
+### Password reset — NO OTP (security questions + email link)
+
+Self-service OTP hataya gaya. Do tarike:
+
+1. **Security questions** — registration par 2 preset questions set ho.
+2. **Email link** — account me `email` ho; link 30 min single-use.
+
+### POST /api/auth/reset-methods (rate limited, enumeration-safe)
+Body: `{ "phone": "9876543210" }` → always `200`:
+```json
+{ "ok": true, "has_security_questions": true, "has_email": true, "email_masked": "j***@e***.com" }
+```
+
+### POST /api/auth/forgot-password (rate limited)
+Body: `{ "phone": "9876543210", "method": "questions" | "email" }`.
+- `method=questions` → `200 { ok, questions: [{ key, text }, …] }` (agar set nahi: `400 security_questions_not_set`).
+- `method=email` → hamesha `200 { ok: true }` (unknown phone bhi — enumeration-safe). Dev/non-prod me `debug_reset_token` + `debug_reset_link` (`PUBLIC_BASE_URL/reset-password.html?token=…`).
+
+### POST /api/auth/reset-password (rate limited)
+Body (questions):
+```json
+{ "phone": "9876543210", "method": "questions", "answers": ["...", "..."], "new_password": "newpass123" }
+```
+Body (email):
+```json
+{ "phone": "9876543210", "method": "email", "token": "<from reset link>", "new_password": "newpass123" }
+```
+`200 { ok: true }`. Galat answers: `400 invalid_answers` (5 attempts lock).
+Galat/expired/used token: `400 invalid_token`. Reset ke baad purana token invalid.
 
 ### POST /api/drivers/register (rate limited)
 Body:

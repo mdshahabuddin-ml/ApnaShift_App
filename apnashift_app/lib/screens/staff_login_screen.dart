@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../api/admin_api.dart';
 import '../api/api_client.dart';
-import '../config/api_config.dart';
 import '../settings/app_settings.dart';
+import '../util/user_error.dart';
 import 'login_screen.dart';
 import 'super_admin_home.dart';
 
@@ -28,11 +28,11 @@ String _friendlyStaff(String code) {
     case 'not_super_admin':
       return 'This admin account is not a super admin — log in with a super admin account.';
     case 'api_base_url_missing':
-      return 'API URL is not set — run with flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000 (emulator) or http://<laptop-LAN-IP>:3000 (phone).';
+      return apiBaseUrlMissingMessage();
     case 'network_error':
-      return 'Unable to connect to the server. Is the server running at $apiBaseUrl? Emulator: --dart-define=API_BASE_URL=$apiLocalEmulatorUrl; phone: --dart-define=API_BASE_URL=http://<laptop-LAN-IP>:3000.';
+      return networkErrorMessage();
     default:
-      return 'Login failed ($code). Is the server reachable?';
+      return unknownErrorMessage(code, fallback: 'Login failed. Try again.');
   }
 }
 
