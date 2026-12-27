@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
-import '../api/api_client.dart';
 import '../auth/driver_session.dart';
 import '../settings/app_settings.dart';
 import '../theme/app_theme.dart';
+import '../util/user_error.dart';
 import '../widgets/app_scaffold.dart';
+import '../widgets/password_reset_panel.dart';
 import 'driver_home.dart';
 import 'driver_register_screen.dart';
 
-/// Driver login — driver-login.html parity: phone + password, OTP reset
-/// (forgot/reset via /api/auth/*), auto-redirect when already verified.
-/// Only role=driver enters; others get wrong_role message.
+/// Driver login — phone + password, forgot password via security questions /
+/// email link (NO OTP). Only role=driver enters; others get wrong_role.
 class DriverLoginScreen extends StatefulWidget {
   final DriverSession session;
   final AppSettings settings;
@@ -35,11 +35,11 @@ String _friendly(String code) {
     case 'driver_inactive':
       return 'Account deactivated — contact support.';
     case 'network_error':
-      return 'Unable to connect to the server.';
+      return networkErrorMessage();
     case 'api_base_url_missing':
-      return 'API URL is not set — run with flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000 (emulator) or http://<laptop-LAN-IP>:3000 (phone).';
+      return apiBaseUrlMissingMessage();
     default:
-      return 'Login failed ($code). Try again.';
+      return unknownErrorMessage(code, fallback: 'Login failed. Try again.');
   }
 }
 
@@ -48,18 +48,12 @@ class _DriverLoginScreenState extends State<DriverLoginScreen> {
   final _pass = TextEditingController();
   String? _error;
   bool _busy = false;
-  bool _otpMode = false;
-  final _otpPhone = TextEditingController();
-  final _otp = TextEditingController();
-  final _newPass = TextEditingController();
+  bool _resetMode = false;
 
   @override
   void dispose() {
     _phone.dispose();
     _pass.dispose();
-    _otpPhone.dispose();
-    _otp.dispose();
-    _newPass.dispose();
     super.dispose();
   }
 
@@ -81,64 +75,11 @@ class _DriverLoginScreenState extends State<DriverLoginScreen> {
             session: widget.session, settings: widget.settings)));
   }
 
-  Future<void> _sendOtp() async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await widget.session.api.post('/api/auth/forgot-password',
-          body: {'phone': _otpPhone.text.trim()});
-      if (!mounted) return;
-      setState(() => _busy = false);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('OTP sent (in dev, debug_otp is in the response).')));
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = _friendly(e.code);
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = _friendly('network_error');
-      });
-    }
-  }
-
-  Future<void> _reset() async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await widget.session.api.post('/api/auth/reset-password', body: {
-        'phone': _otpPhone.text.trim(),
-        'otp': _otp.text.trim(),
-        'new_password': _newPass.text,
-      });
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _otpMode = false;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Password reset — now log in.')));
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = _friendly(e.code);
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = _friendly('network_error');
-      });
-    }
+  void _resetDone() {
+    if (!mounted) return;
+    setState(() => _resetMode = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Password reset — now log in.')));
   }
 
   @override
@@ -186,37 +127,11 @@ class _DriverLoginScreenState extends State<DriverLoginScreen> {
               child: Text(_busy ? 'Please wait…' : 'Login →')),
           TextButton(
               onPressed: () =>
-                  setState(() => _otpMode = !_otpMode),
-              child: const Text('Forgot password / OTP →')),
-          if (_otpMode) ...[
-            TextField(
-                controller: _otpPhone,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                    labelText: 'OTP phone',
-                    border: OutlineInputBorder())),
+                  setState(() => _resetMode = !_resetMode),
+              child: const Text('Forgot password →')),
+          if (_resetMode) ...[
             const SizedBox(height: 8),
-            ElevatedButton(
-                onPressed: _busy ? null : _sendOtp,
-                child: const Text('Send OTP')),
-            const SizedBox(height: 8),
-            TextField(
-                controller: _otp,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                    labelText: 'OTP (6-digit)',
-                    border: OutlineInputBorder())),
-            const SizedBox(height: 8),
-            TextField(
-                controller: _newPass,
-                obscureText: true,
-                decoration: const InputDecoration(
-                    labelText: 'New password (8+)',
-                    border: OutlineInputBorder())),
-            const SizedBox(height: 8),
-            ElevatedButton(
-                onPressed: _busy ? null : _reset,
-                child: const Text('Reset password')),
+            PasswordResetPanel(api: widget.session.api, onDone: _resetDone),
           ],
           TextButton(
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(

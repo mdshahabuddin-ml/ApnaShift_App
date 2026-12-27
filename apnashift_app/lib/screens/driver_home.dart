@@ -8,6 +8,7 @@ import '../models/booking.dart';
 import '../services/foreground_location.dart';
 import '../services/sse.dart';
 import '../settings/app_settings.dart';
+import '../util/user_error.dart';
 import '../widgets/app_scaffold.dart';
 import 'legal_screen.dart';
 
@@ -83,7 +84,7 @@ String _friendly(Object e) {
       case 'validation_failed':
         return 'Check the details.';
       case 'api_base_url_missing':
-        return 'API URL is not set — run with flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000 (emulator) or http://<laptop-LAN-IP>:3000 (phone).';
+        return apiBaseUrlMissingMessage();
       case 'delivery_otp_required':
         return 'The customer must share the 6-digit delivery code from their app.';
       case 'otp_invalid':
@@ -93,10 +94,10 @@ String _friendly(Object e) {
       case 'otp_locked':
         return 'Too many wrong codes — ask the customer to refresh their app for a fresh code.';
       default:
-        return 'Failed (${e.code}). Try again.';
+        return unknownErrorMessage(e.code, fallback: 'Failed. Try again.');
     }
   }
-  return 'Unable to connect to the server.';
+  return networkErrorMessage();
 }
 
 // ---------------- Jobs ----------------

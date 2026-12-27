@@ -17,9 +17,14 @@ Express, Postgres (pg, no ORM), JWT, bcrypt, zod.
 
 - `GET /api/health` — DB ke bina (uptime check).
 - `GET /api/ready` — DB check (`SELECT 1`).
-- `POST /api/auth/register` — user (name, phone, password min 8).
+- `POST /api/auth/register` — user (name, phone, password min 8; optional
+  `email` + 2 `security_questions` for password recovery).
 - `POST /api/auth/login` — phone+password, JWT `{ id, role }`.
 - `GET /api/auth/me` — Bearer token par profile.
+- `PATCH /api/auth/me` — apna email set/change (recovery).
+- Password reset (NO OTP): `POST /api/auth/reset-methods`,
+  `POST /api/auth/forgot-password` (`method: questions|email`),
+  `POST /api/auth/reset-password` — details `docs/API.md`.
 - `POST /api/drivers/register` — driver (vehicle_type:
   `pickup|mini_truck|mini_tractor`), `is_verified=false` se start.
 - `POST /api/admin/login` — admins table.

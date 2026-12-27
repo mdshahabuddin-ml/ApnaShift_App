@@ -17,9 +17,13 @@ if (config.jwtSecret.length < 32) {
   process.exit(1);
 }
 
-const server = app.listen(config.port, () => {
+// Host explicitly 0.0.0.0 — LAN/physical-device testing ke liye zaroori
+// (sirf localhost par bind karne se phone `http://<laptop-IP>:3000` par
+// connect nahi kar pata). Production me bhi sahi hai (container platforms
+// all-interfaces expect karte hain).
+const server = app.listen(config.port, '0.0.0.0', () => {
   // Log only port + env — never DATABASE_URL/JWT.
-  console.log(`[server] ApnaShift API listening on port ${config.port} (${config.env})`);
+  console.log(`[server] ApnaShift API listening on 0.0.0.0:${config.port} (${config.env})`);
   // Scheduled announcement + app-release pushes (30s tickers, in-process).
   startAnnouncementTicker();
   startReleaseTicker();

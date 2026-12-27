@@ -12,14 +12,22 @@ class AppUser {
   final String name;
   final String phone;
   final String role;
+  final String? email;
 
-  const AppUser({required this.id, required this.name, required this.phone, required this.role});
+  const AppUser({
+    required this.id,
+    required this.name,
+    required this.phone,
+    required this.role,
+    this.email,
+  });
 
   factory AppUser.fromJson(Map<String, dynamic> j) => AppUser(
         id: (j['id'] ?? '').toString(),
         name: (j['name'] ?? '').toString(),
         phone: (j['phone'] ?? '').toString(),
         role: (j['role'] ?? AppRole.user).toString(),
+        email: j['email']?.toString(),
       );
 
   bool get isDriver => role == AppRole.driver;
