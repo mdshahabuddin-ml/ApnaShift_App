@@ -282,8 +282,8 @@ export async function truncateAll(client) {
     'driver_declines', 'wa_conversations', 'notifications', 'device_tokens',
     'announcements', 'announcement_push_log',
     'app_releases', 'app_release_push_log',
-    // Control-center tables (db/mssql/009-013) — absent on CI's PG, so the
-    // existence filter below drops them there and truncation still works here.
+    // Control-center tables (db/mssql/009-013 + db/migrations/031) —
+    // existence filter keeps this list safe on any schema vintage.
     'admin_settings_history', 'admin_settings',
     'driver_commission_profiles', 'commission_rules',
     'payout_transactions', 'settlement_approvals',
