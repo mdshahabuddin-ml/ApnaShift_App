@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
-/// OSM fallback tiles (website: OSM→CARTO fallback when Geoapify key
-/// missing — same pattern, runtime template from /api/geo/config first).
+/// Fallback tiles until /api/geo/config answers (that returns the backend's
+/// OpenStreetMap tile proxy — the old Geoapify key is retired, so there is no
+/// key at all: keyless CARTO raster of OSM data). tile.openstreetmap.org
+/// 403-blocks apps under its tile usage policy.
 const String kOsmTiles =
-    'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+    'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png';
 
 /// Tap-to-pick map — booking.html "Choose on map" parity (mobile).
 /// Returns {'lat', 'lng'} on confirm, null on cancel.
@@ -46,17 +48,28 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
             mapController: _ctl,
             options: MapOptions(
               initialCenter: LatLng(_lat, _lng),
-              initialZoom: 14,
-              onTap: (_, p) => setState(() {
-                    _lat = p.latitude;
-                    _lng = p.longitude;
-                  }),
+              // Street level: one tap ~= a few metres (website parity).
+              initialZoom: 17,
+              onTap: (_, p) {
+                setState(() {
+                  _lat = p.latitude;
+                  _lng = p.longitude;
+                });
+                // From a zoomed-out view, zoom in ON the tapped point so the
+                // next tap lands on the exact building.
+                if (_ctl.camera.zoom < 17) _ctl.move(p, 17);
+              },
             ),
             children: [
               TileLayer(urlTemplate: widget.tileTemplate),
               MarkerLayer(markers: [
                 Marker(
                     point: LatLng(_lat, _lng),
+                    width: 40,
+                    height: 40,
+                    // Pin TIP on the point (default centre alignment put the
+                    // tip ~20px south of the chosen location).
+                    alignment: Alignment.topCenter,
                     child: const Icon(Icons.location_pin,
                         color: Colors.red, size: 40)),
               ]),
@@ -158,11 +171,17 @@ class TripMap extends StatelessWidget {
             if (pickupLat != null && pickupLng != null)
               Marker(
                   point: LatLng(pickupLat!, pickupLng!),
+                  width: 36,
+                  height: 36,
+                  alignment: Alignment.topCenter, // pin tip on the point
                   child: const Icon(Icons.location_pin,
                       color: Colors.green, size: 36)),
             if (dropLat != null && dropLng != null)
               Marker(
                   point: LatLng(dropLat!, dropLng!),
+                  width: 36,
+                  height: 36,
+                  alignment: Alignment.topCenter, // pin tip on the point
                   child: const Icon(Icons.location_pin,
                       color: Colors.red, size: 36)),
             if (liveLat != null && liveLng != null)

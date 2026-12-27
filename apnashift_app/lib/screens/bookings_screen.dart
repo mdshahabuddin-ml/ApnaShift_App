@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../api/api_client.dart';
 import '../api/bookings_api.dart';
@@ -36,6 +38,14 @@ class _BookingsScreenState extends State<BookingsScreen> {
   bool _moreBusy = false;
   bool _actionBusy = false;
 
+  /// Dead token — logout kar do (session notifyListeners se main.dart
+  /// khud login screen par le jata hai; yeh tab hai, pop nahi chalega).
+  bool _handleAuth(Object e) {
+    if (!isAuthError(e)) return false;
+    unawaited(widget.session.logout());
+    return true;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -64,6 +74,7 @@ class _BookingsScreenState extends State<BookingsScreen> {
       });
     } catch (e) {
       if (!mounted) return;
+      if (_handleAuth(e)) return;
       setState(() {
         _error = _friendlyLoadError(e);
         _loading = false;
@@ -85,6 +96,7 @@ class _BookingsScreenState extends State<BookingsScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _moreBusy = false);
+      if (_handleAuth(e)) return;
       ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(_friendlyLoadError(e))));
     }
@@ -104,6 +116,7 @@ class _BookingsScreenState extends State<BookingsScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _actionBusy = false);
+      if (_handleAuth(e)) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(e is ApiException
               ? 'Cancel failed (${e.code})'

@@ -1,5 +1,6 @@
-// Zod schemas for the Geoapify proxy (src/routes/geo.js). Coordinates are
-// validated here — Geoapify is never called with out-of-range input.
+// Zod schemas for the OpenStreetMap proxy (src/routes/geo.js). Coordinates
+// are validated here — Nominatim/OSRM are never called with out-of-range
+// input.
 import { z } from 'zod';
 import { parseQuery as parseBookingQuery } from './booking.js';
 

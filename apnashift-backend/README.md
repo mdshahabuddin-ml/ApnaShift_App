@@ -90,6 +90,27 @@ cd apnashift-backend
 node src/server.js        # port 3000; ya npm run dev
 ```
 
+### Backend in Docker (local MSSQL se connected)
+
+Container laptop ke SQL Server (`SQLEXPRESS01`, TCP 14330) se
+`host.docker.internal` ke through judta hai — Docker ke andar koi DB nahi,
+PG/Railway kabhi nahi (`DB_DRIVER=mssql` forced). Secrets `.env` se runtime
+par aate hain (image me nahi).
+
+```powershell
+cd apnashift-backend
+docker compose up -d --build     # http://localhost:3000
+curl http://localhost:3000/api/ready   # {"ok":true,"db":"up"}
+docker compose logs -f api
+docker compose down
+```
+
+- Database: `ApnaShiftDB` (AGENTS.md) — `.env` aur Docker dono isi par. Ek-baar dusra DB: `$env:MSSQL_DATABASE_DOCKER="<db>"; docker compose up -d`
+- Host port badalna ho: `$env:API_PORT="3001"` (local `node src/server.js` ke saath ek hi waqt chalana ho to).
+- Image Node 22 par hai — `mssql`/`tedious` ko Node >= 22 chahiye (Node 20 par
+  `Promise.withResolvers is not a function` aata hai).
+- `/api/superadmin` image me disabled hai (`super-admin-module/` build context ke bahar) — expected.
+
 ### Website (browser)
 
 - `http://localhost:3000/` — Express `public/` se seedha serve hoti hai.

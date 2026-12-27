@@ -9,6 +9,7 @@ import '../auth/session.dart';
 import '../models/booking.dart';
 import '../settings/app_settings.dart';
 import '../services/announcement_store.dart';
+import '../util/stable_hash.dart';
 import '../widgets/app_scaffold.dart';
 import 'booking_detail_screen.dart';
 import 'map_widgets.dart';
@@ -63,10 +64,19 @@ class _CreateBookingScreenState extends State<CreateBookingScreen> {
   String _vehicle = 'pickup';
   String _pay = 'upi';
   bool _helper = false;
-  // Har screen-session ka alag nonce — double-tap/network-retry par key same
-  // rehti hai (backend replay karta hai), naya intent (chahe payload same ho)
-  // naya key leta hai (purani/cancelled booking trap nahi).
-  final String _idemSession =
+  // Pricing v2 (website parity — create-booking.html): size tier, approx
+  // weight, bulky surcharge. item_count is DERIVED from the item picker
+  // (_totalItems) so the app can never disagree with what the user selected.
+  String _size = 'chhota';
+  final _weight = TextEditingController(text: '0');
+  bool _bulky = false;
+  // Har intent ka alag nonce — double-tap/network-retry par key same rehti
+  // hai (backend replay karta hai), aur confirm HONE PAR bhi rotate hoti hai
+  // taaki doosri (chahe same-dikne wali) booking kabhi purani ki replay na
+  // ho. Non-final isi liye: success ke baad nayi value chahiye.
+  String _idemSession = _freshIdemNonce();
+
+  static String _freshIdemNonce() =>
       DateTime.now().microsecondsSinceEpoch.toRadixString(36);
 
   PriceEstimate? _quote;
@@ -192,6 +202,7 @@ class _CreateBookingScreenState extends State<CreateBookingScreen> {
     _customName.dispose();
     _pickupPin.dispose();
     _dropPin.dispose();
+    _weight.dispose();
     super.dispose();
   }
 
@@ -236,6 +247,23 @@ class _CreateBookingScreenState extends State<CreateBookingScreen> {
     final d = double.tryParse(v.trim());
     if (d == null || d < -180 || d > 180) return null;
     return d;
+  }
+
+  /// Weight 0..5000 kg (backend zod goods_weight_kg parity). Empty = 0.
+  double? _parseWeightKg() {
+    final raw = _weight.text.trim();
+    if (raw.isEmpty) return 0;
+    final d = double.tryParse(raw);
+    if (d == null || d < 0 || d > 5000) return null;
+    return d;
+  }
+
+  /// Item count sent to the server = what the picker actually shows,
+  /// clamped to the backend's 1..100 window. Never 0 (backend min is 1).
+  int _itemCountForApi() {
+    final n = _totalItems;
+    if (n < 1) return 1;
+    return n > 100 ? 100 : n;
   }
 
   /// Straight-line distance (haversine). Server road-distance (~1.3x)
@@ -293,15 +321,27 @@ class _CreateBookingScreenState extends State<CreateBookingScreen> {
     if (_parseLat(_dropLat.text) == null) return 'Drop lat must be a number between -90 and 90.';
     if (_parseLng(_dropLng.text) == null) return 'Drop lng must be a number between -180 and 180.';
     final dist = _distanceKm();
+    if (dist != null && dist < 0.05) {
+      return 'Pickup and drop are at the same spot — move one of the pins a little farther apart.';
+    }
     if (dist != null && dist * 1.3 > 500) {
       return 'Straight-line pickup–drop distance is ~${dist.toStringAsFixed(0)} km (even more by road) — 500km single-city limit exceeded. Check that both pins are in the same city (see them on the map).';
     }
     if (!['pickup', 'mini_truck', 'mini_tractor'].contains(_vehicle)) {
       return 'Vehicle must be pickup, mini_truck or mini_tractor.';
     }
+    if (!['chhota', 'bada'].contains(_size)) {
+      return 'Vehicle size must be Small or Big.';
+    }
+    if (_parseWeightKg() == null) {
+      return 'Approx weight must be a number between 0 and 5000 kg.';
+    }
     final desc = _buildItemDescription();
     if (_totalItems < 1) {
       return 'Add at least one item (e.g. 1 Bed, 2 Boxes) — Items to Shift is mandatory.';
+    }
+    if (_totalItems > 100) {
+      return 'Item count is capped at 100 — remove some items or use notes for the rest.';
     }
     if (desc.length < 3) {
       return 'Add at least one item — with a quantity.';
@@ -383,6 +423,10 @@ class _CreateBookingScreenState extends State<CreateBookingScreen> {
         dropLng: _parseLng(_dropLng.text)!,
         vehicleType: _vehicle,
         helperNeeded: _helper,
+        vehicleSizeTier: _size,
+        goodsWeightKg: _parseWeightKg() ?? 0,
+        itemCount: _itemCountForApi(),
+        hasBulkyItem: _bulky,
       );
       if (!mounted) return;
       setState(() {
@@ -399,8 +443,11 @@ class _CreateBookingScreenState extends State<CreateBookingScreen> {
   }
 
   /// Idempotency-Key = FNV-1a(payload + session-nonce), hex, 'flt-' prefix.
-  /// Same form + same values → same key (replay-safe); kuch bhi badle to
-  /// naya key (backend ka (user,key)+payload-hash design se match).
+  /// Same form + same values → same key (replay-safe); any change → new key.
+  /// Must include EVERY field the backend hashes (vehicle_size_tier,
+  /// goods_weight_kg, item count, has_bulky_item) — otherwise editing only
+  /// those and re-confirming after a timeout dead-ends in a 422 the user
+  /// cannot clear.
   String _idemKey() {
     final parts = <String>[
       _idemSession,
@@ -413,17 +460,17 @@ class _CreateBookingScreenState extends State<CreateBookingScreen> {
       _parseLat(_dropLat.text)!.toString(),
       _parseLng(_dropLng.text)!.toString(),
       _vehicle,
+      _size,
+      _parseWeightKg()?.toString() ?? '0',
+      _totalItems.toString(),
+      _bulky.toString(),
       _helper.toString(),
       _pay,
       _buildItemDescription(),
       _scheduledAt()?.toUtc().toIso8601String() ?? '',
     ].join('|');
-    var h = 0xcbf29ce484222325;
-    for (final u in parts.codeUnits) {
-      h ^= u;
-      h *= 0x100000001b3;
-    }
-    return 'flt-${h.toRadixString(16)}';
+    // Web-safe (no 64-bit int literals/overflow); same output on all platforms.
+    return 'flt-${stableHash64Hex(parts)}';
   }
 
   Future<void> _confirm() async {
@@ -465,9 +512,19 @@ class _CreateBookingScreenState extends State<CreateBookingScreen> {
         itemDescription: _buildItemDescription(),
         scheduledTime: _scheduledAt(),
         idempotencyKey: _idemKey(),
+        vehicleSizeTier: _size,
+        goodsWeightKg: _parseWeightKg() ?? 0,
+        itemCount: _itemCountForApi(),
+        hasBulkyItem: _bulky,
       );
       if (!mounted) return;
       setState(() => _booking = false);
+      // Booking ban gayi — form reset + nonce rotate, warna user agar SAME
+      // details se ek aur (genuinely naya) trip kare to payload same rehta
+      // aur backend purani booking replay kar deta (chup-chaap). Reset
+      // neeche wale screen par hota hai, isliye back aane par fresh form
+      // dikhega.
+      setState(_resetForm);
       Navigator.of(context).push(
         MaterialPageRoute(
             builder: (_) => BookingDetailScreen(
@@ -484,6 +541,43 @@ class _CreateBookingScreenState extends State<CreateBookingScreen> {
     }
   }
 
+  /// Fresh form after a successful booking, so the NEXT trip is a new
+  /// intent: cleared addresses/items/date, and a NEW idempotency nonce.
+  /// Keeps the default Indore pin coords (no geocode needed to re-quote).
+  void _resetForm() {
+    _pickupAddr.clear();
+    _dropAddr.clear();
+    _pickupLat.text = '22.7196';
+    _pickupLng.text = '75.8577';
+    _dropLat.text = '22.7296';
+    _dropLng.text = '75.8677';
+    _pickupPin.clear();
+    _dropPin.clear();
+    _item.clear();
+    _customName.clear();
+    _weight.text = '0';
+    setState(() {
+      _pinMode = false;
+      _items.updateAll((_, _) => 0);
+      _custom.clear();
+      _date = null;
+      _time = null;
+      _vehicle = 'pickup';
+      _pay = 'upi';
+      _helper = false;
+      _size = 'chhota';
+      _bulky = false;
+      _pickPicked = null;
+      _dropPicked = null;
+      _pickSug = [];
+      _dropSug = [];
+      _quote = null;
+      _fieldError = null;
+      _error = null;
+      _idemSession = _freshIdemNonce();
+    });
+  }
+
   static String _friendly(Object e) {
     if (e is ApiException) {
       switch (e.code) {
@@ -491,6 +585,8 @@ class _CreateBookingScreenState extends State<CreateBookingScreen> {
           return 'Check the details (address 3+, lat/lng range, vehicle, future date). Try removing the date too.';
         case 'distance_too_far':
           return 'Distance is over 500km — verify on the map/suggestion that both pins are in the same city. (The straight-line distance is shown on screen.)';
+        case 'invalid_route':
+          return 'Pickup and drop are too close together — move one of the pins farther apart and try again.';
         case 'unsupported_payment_method':
           return 'Only UPI/Cash allowed (no online gateway available).';
         case 'too_many_attempts':
@@ -886,7 +982,51 @@ class _CreateBookingScreenState extends State<CreateBookingScreen> {
               _quote = null;
             }),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
+          // Pricing v2 (website parity — create-booking.html #sizeTier /
+          // #weightKg / #bulkyChk). Inke bina backend chhota/0/1/false
+          // default le leta tha = size/weight/bulky/items charge kabhi
+          // lagta hi nahi tha.
+          Row(children: [
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                initialValue: _size,
+                decoration: const InputDecoration(
+                    labelText: 'Vehicle size *', border: OutlineInputBorder()),
+                items: const [
+                  DropdownMenuItem(
+                      value: 'chhota', child: Text('Small (chhota)')),
+                  DropdownMenuItem(value: 'bada', child: Text('Big (bada)')),
+                ],
+                onChanged: (v) => setState(() {
+                  _size = v ?? 'chhota';
+                  _quote = null;
+                }),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _weight,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                    labelText: 'Approx weight (kg)',
+                    hintText: '0',
+                    border: OutlineInputBorder()),
+                onChanged: (_) => setState(() => _quote = null),
+              ),
+            ),
+          ]),
+          CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: const Text('Has heavy/bulky items (+₹100)'),
+              value: _bulky,
+              onChanged: (v) => setState(() {
+                    _bulky = v ?? false;
+                    _quote = null;
+                  })),
           RadioGroup<String>(
             groupValue: _pay,
             onChanged: (v) => setState(() => _pay = v ?? 'upi'),
@@ -1057,8 +1197,16 @@ class _CreateBookingScreenState extends State<CreateBookingScreen> {
                   _fareRow('Base', '₹${_quote!.baseFare.toStringAsFixed(0)}'),
                   _fareRow('Distance fare',
                       '₹${_quote!.distanceFare.toStringAsFixed(0)}'),
+                  // Pricing v2 breakdown — create-booking.html fare card ki
+                  // tarah, taaki user ko dikhe ki surcharge kahan se aaya.
+                  _fareRow('Size charge',
+                      '₹${_quote!.sizeCharge.toStringAsFixed(0)}'),
+                  _fareRow('Weight charge',
+                      '₹${_quote!.weightCharge.toStringAsFixed(0)}'),
                   _fareRow('Helper',
                       '₹${_quote!.helperCharge.toStringAsFixed(0)}'),
+                  _fareRow('Bulky / Items',
+                      '₹${_quote!.bulkyAndItemsCharge.toStringAsFixed(0)}'),
                   const Divider(),
                   _fareRow('Total', '₹${_quote!.total.toStringAsFixed(0)}',
                       bold: true),

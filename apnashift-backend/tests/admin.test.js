@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app } from '../src/app.js';
 import { applyTestSchema, truncateAll, makeTestClient, hasTestDb } from './helpers/db.js';
+import { driverStatus } from './helpers/trip.js';
 
 const HAS_DB = hasTestDb;
 const describeDb = HAS_DB ? describe : describe.skip;
@@ -159,7 +160,8 @@ describeDb('admin (DB)', () => {
     const dAuth = { Authorization: `Bearer ${d.token}` };
     await request(app).patch(`/api/driver/bookings/${b1.id}/accept`).set(dAuth).expect(200);
     for (const s of ['arrived', 'in_transit', 'delivered']) {
-      await request(app).patch(`/api/driver/bookings/${b1.id}/status`).set(dAuth).send({ status: s }).expect(200);
+      const r = await driverStatus(d.token, b1.id, s, token);
+      expect(r.status).toBe(200);
     }
 
     const delivered = await admin(request(app).get('/api/admin/bookings?status=delivered'));
@@ -251,7 +253,7 @@ describeDb('admin (DB)', () => {
     const dAuth = { Authorization: `Bearer ${d.token}` };
     await request(app).patch(`/api/driver/bookings/${b.id}/accept`).set(dAuth);
     for (const s of ['arrived', 'in_transit', 'delivered']) {
-      await request(app).patch(`/api/driver/bookings/${b.id}/status`).set(dAuth).send({ status: s });
+      await driverStatus(d.token, b.id, s, token);
     }
 
     const res = await admin(request(app).get('/api/admin/stats'));

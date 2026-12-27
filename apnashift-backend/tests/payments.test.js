@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app } from '../src/app.js';
 import { applyTestSchema, truncateAll, makeTestClient, hasTestDb } from './helpers/db.js';
+import { driverStatus } from './helpers/trip.js';
 import { toPaise, paiseToRs, pctToBps, splitFare } from '../src/services/money.js';
 
 const HAS_DB = hasTestDb;
@@ -77,17 +78,14 @@ async function makeBooking(token, over = {}) {
   return res.body.booking;
 }
 
-async function acceptAndDeliver(driverToken, bookingId) {
+async function acceptAndDeliver(userToken, driverToken, bookingId) {
   await request(app)
     .patch(`/api/driver/bookings/${bookingId}/accept`)
     .set('Authorization', `Bearer ${driverToken}`)
     .expect(200);
   for (const st of ['arrived', 'in_transit', 'delivered']) {
-    await request(app)
-      .patch(`/api/driver/bookings/${bookingId}/status`)
-      .set('Authorization', `Bearer ${driverToken}`)
-      .send({ status: st })
-      .expect(200);
+    const r = await driverStatus(driverToken, bookingId, st, userToken);
+    expect(r.status).toBe(200);
   }
 }
 
@@ -141,7 +139,7 @@ describeDb('cash payments + commission + settlements (DB)', () => {
     const booking = await makeBooking(user.token);
     expect(booking.payment_method).toBe('upi');
     expect(booking.payment).toBeNull();
-    await acceptAndDeliver(driver.token, booking.id);
+    await acceptAndDeliver(user.token, driver.token, booking.id);
 
     const got = await request(app)
       .get(`/api/bookings/${booking.id}`)
@@ -190,7 +188,7 @@ describeDb('cash payments + commission + settlements (DB)', () => {
     expect(toPaise(pending.estimate.commission_rs)).toBe(exp.commissionPaise);
     expect(toPaise(pending.estimate.earning_rs)).toBe(exp.earningPaise);
 
-    await acceptAndDeliver(driver.token, booking.id);
+    await acceptAndDeliver(user.token, driver.token, booking.id);
     const mine = await request(app)
       .get('/api/driver/bookings?limit=20')
       .set('Authorization', `Bearer ${driver.token}`);
@@ -204,14 +202,14 @@ describeDb('cash payments + commission + settlements (DB)', () => {
     const user = await makeUser(nextPhone());
     const driver = await makeDriver(nextPhone());
     const b1 = await makeBooking(user.token);
-    await acceptAndDeliver(driver.token, b1.id);
+    await acceptAndDeliver(user.token, driver.token, b1.id);
 
     const put = await admin(request(app).put('/api/admin/commission')).send({ pct: 20 });
     expect(put.status).toBe(200);
     expect(put.body.commission_pct).toBe(20);
 
     const b2 = await makeBooking(user.token);
-    await acceptAndDeliver(driver.token, b2.id);
+    await acceptAndDeliver(user.token, driver.token, b2.id);
     const [p1, p2] = await Promise.all(
       [b1, b2].map((b) =>
         request(app).get(`/api/bookings/${b.id}`).set('Authorization', `Bearer ${user.token}`),
@@ -246,8 +244,8 @@ describeDb('cash payments + commission + settlements (DB)', () => {
     const other = await makeDriver(nextPhone());
     const b1 = await makeBooking(user.token);
     const b2 = await makeBooking(user.token);
-    await acceptAndDeliver(driver.token, b1.id);
-    await acceptAndDeliver(driver.token, b2.id);
+    await acceptAndDeliver(user.token, driver.token, b1.id);
+    await acceptAndDeliver(user.token, driver.token, b2.id);
 
     const ledger = await request(app)
       .get('/api/driver/ledger')
@@ -278,8 +276,8 @@ describeDb('cash payments + commission + settlements (DB)', () => {
     const driver = await makeDriver(nextPhone());
     const b1 = await makeBooking(user.token);
     const b2 = await makeBooking(user.token);
-    await acceptAndDeliver(driver.token, b1.id);
-    await acceptAndDeliver(driver.token, b2.id);
+    await acceptAndDeliver(user.token, driver.token, b1.id);
+    await acceptAndDeliver(user.token, driver.token, b2.id);
     const exp1 = expectedSplit(b1.price_rs);
     const exp2 = expectedSplit(b2.price_rs);
     const total = exp1.commissionPaise + exp2.commissionPaise;
@@ -330,7 +328,7 @@ describeDb('cash payments + commission + settlements (DB)', () => {
 
     // Same reference twice -> 409 duplicate even with fresh outstanding.
     const b3 = await makeBooking(user.token);
-    await acceptAndDeliver(driver.token, b3.id);
+    await acceptAndDeliver(user.token, driver.token, b3.id);
     const exp3 = expectedSplit(b3.price_rs);
     const s1 = await admin(request(app).post('/api/admin/settlements')).send({
       driver_id: driver.user.id,
@@ -377,7 +375,7 @@ describeDb('cash payments + commission + settlements (DB)', () => {
     const user = await makeUser(nextPhone());
     const driver = await makeDriver(nextPhone());
     const b1 = await makeBooking(user.token);
-    await acceptAndDeliver(driver.token, b1.id);
+    await acceptAndDeliver(user.token, driver.token, b1.id);
     const exp = expectedSplit(b1.price_rs);
 
     const balances = await admin(request(app).get('/api/admin/driver-balances'));
@@ -441,15 +439,18 @@ describeDb('cash payments + commission + settlements (DB)', () => {
       .post('/api/bookings')
       .set('Authorization', `Bearer ${user.token}`)
       .send(bookingPayload({ payment_method: 'online' }));
+    // 'online' ab bookingCreateSchema enum me hi nahi (validation/booking.js)
+    // — Zod pehle 400 validation_failed deta hai, route ka
+    // unsupported_payment_method check unreachable backstop hai.
     expect(online.status).toBe(400);
-    expect(online.body.error).toBe('unsupported_payment_method');
+    expect(online.body.error).toBe('validation_failed');
   });
 
   it('audit trail — payment, settlement, commission, adjustment logged', async () => {
     const user = await makeUser(nextPhone());
     const driver = await makeDriver(nextPhone());
     const b = await makeBooking(user.token);
-    await acceptAndDeliver(driver.token, b.id);
+    await acceptAndDeliver(user.token, driver.token, b.id);
     await admin(request(app).put('/api/admin/commission')).send({ pct: 16 });
     const ledger = await admin(request(app).get('/api/admin/ledger'));
     const pid = ledger.body.payments.find((p) => p.booking_id === b.id).id;

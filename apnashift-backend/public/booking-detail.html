@@ -70,6 +70,8 @@
   .pay-box{background:#fff8e2;border:2px dashed var(--navy);border-radius:10px;padding:12px;margin-top:10px}
   .pay-box .upi-big{font-family:"Baloo 2","Comic Sans MS",system-ui,sans-serif;font-weight:800;font-size:1.5rem;color:var(--navy);word-break:break-all;margin:4px 0 8px}
   .pay-box .meta{font-size:.84rem;color:var(--muted);margin:8px 0 0}
+  .otp-box{background:#e6f6ea;border:2px solid var(--green);border-radius:10px;padding:12px;margin-top:10px}
+  .otp-box .otp-big{font-family:"Baloo 2",system-ui,sans-serif;font-weight:800;font-size:1.8rem;letter-spacing:6px;color:#0d5c26;margin-right:12px}
   .controls{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
   .btn{font-family:"Baloo 2","Comic Sans MS",system-ui,sans-serif;font-weight:800;font-size:.95rem;padding:11px 18px;border-radius:12px;border:2px solid var(--navy);cursor:pointer;background:var(--yellow);color:var(--navy);box-shadow:0 4px 0 var(--navy);text-decoration:none;display:inline-block}
   .btn:active{transform:translateY(3px);box-shadow:0 1px 0 var(--navy)}
@@ -127,7 +129,23 @@
     <div id="rateBox" aria-live="polite"></div>
   </section>
 
-  <section class="card" aria-labelledby="testTitle">
+  <!-- Delivery OTP (customer view) — in_transit trip par dikhta hai. Flutter
+       booking_detail_screen.dart ke _otpCard() jaisa hi (driver ko drop par
+       bolna hota hai, tabhi wo 'delivered' complete kar pata hai). -->
+  <section class="card" id="otpSection" aria-labelledby="otpTitle" hidden>
+    <h2 id="otpTitle">Delivery Verification Code</h2>
+    <p class="sub">Share this 6-digit code with your driver at drop. The delivery is completed only when the driver enters it.</p>
+    <div class="otp-box" aria-live="polite">
+      <span class="otp-big" id="otpCode">——————</span>
+      <button type="button" class="btn ghost small" id="copyOtpBtn">Copy code</button>
+    </div>
+  </section>
+
+  <!-- Dev-only helper (driver login se trip mark karne ke liye). Customer ko
+       ye card kabhi dikhna nahi chahiye — isliye hidden; button bhi tab tak
+       inert hai. Delivery OTP mandatory hone ke bagair ye flow waise bhi
+       delivery_otp_required par fail hota tha. -->
+  <section class="card" aria-labelledby="testTitle" hidden>
     <h2 id="testTitle" data-i18n="pg_booking-detail_10">Test: delivery</h2>
     <p class="sub" data-i18n="pg_booking-detail_11">Test button — marks the trip as delivered using the assigned driver login (commission is created in the backend).</p>
     <div class="controls">
@@ -202,6 +220,9 @@
   var testStatus = document.getElementById("testStatus");
   var rateSection = document.getElementById("rateSection");
   var rateBox = document.getElementById("rateBox");
+  var otpSection = document.getElementById("otpSection");
+  var otpCode = document.getElementById("otpCode");
+  var copyOtpBtn = document.getElementById("copyOtpBtn");
   var booking = null;
 
   function showAlert(type, msg){
@@ -270,6 +291,13 @@
     bookLine.textContent = "Booking #" + booking.id;
     statusBadge.textContent = STATUS_LABEL[booking.status] || booking.status || "—";
     statusBadge.className = "badge " + (booking.status || "pending");
+
+    // Delivery OTP — sirf customer view, sirf in_transit (API wahi par bhejta
+    // hai). Driver list-ispe delivery_otp aata hi nahi, isliye driver-only
+    // mode me section khud hi band rehta hai.
+    var showOtp = !driverOnly && booking.status === "in_transit" && !!booking.delivery_otp;
+    otpSection.hidden = !showOtp;
+    if(showOtp){ otpCode.textContent = booking.delivery_otp; }
 
     tripBox.innerHTML =
       "<div><strong>Pickup:</strong> " + esc(addrText(booking.pickup)) + "</div>" +
@@ -413,6 +441,10 @@
   document.addEventListener("click", function(ev){
     var copyBtn = ev.target.closest ? ev.target.closest("[data-copy-upi]") : null;
     if(copyBtn){ copyText(copyBtn.getAttribute("data-copy-upi") || "", copyBtn); }
+  });
+
+  copyOtpBtn.addEventListener("click", function(){
+    copyText(otpCode.textContent || "", copyOtpBtn);
   });
 
   // Test button: assigned driver ke login se chain (arrived → in_transit →

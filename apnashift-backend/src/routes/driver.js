@@ -13,10 +13,17 @@ import {
   driverBalance,
 } from '../services/payments.js';
 import { paiseToRs } from '../services/money.js';
+import {
+  pickRule,
+  activeRulesAt,
+  driverOverrideAllowed,
+  driverOverridePct,
+} from '../services/commissionRules.js';
 import { logAuditSafe } from '../services/audit.js';
 import { queueNotification } from '../services/notifyCenter.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { requireVerifiedDriver } from '../middleware/driver.js';
+import { writeLimiter } from '../middleware/writeLimiter.js';
 import { driverStatusSchema, disputeSchema, paginationSchema, parseBody, parseQuery } from '../validation/booking.js';
 import { driverProfileSchema } from '../validation/auth.js';
 import { locationReportSchema } from '../validation/tracking.js';
@@ -31,6 +38,13 @@ import {
 } from '../services/tracking.js';
 import { validateIdParam } from '../utils/validate.js';
 import { toPublicBooking } from './bookings.js';
+import { mintDeliveryOtp, assertDeliveryOtp } from '../services/deliveryOtp.js';
+import {
+  sendDriverAssigned,
+  sendDriverArriving,
+  sendTripStarted,
+  sendBookingCompleted,
+} from '../services/whatsapp.js';
 import { maintenanceGate } from '../services/announcements.js';
 import { appUpdateGate } from '../middleware/appUpdateGate.js';
 
@@ -49,7 +63,7 @@ export const driverRoutes = Router();
 // PATCH /api/driver/profile — deliberately BEFORE the verified gate:
 // PENDING_REVIEW driver bhi apna UPI ID jod sakta hai (sirf apni row,
 // sirf upi_id — verification state se koi lena-dena nahi).
-driverRoutes.patch('/profile', requireAuth, requireRole('driver'), async (req, res, next) => {
+driverRoutes.patch('/profile', requireAuth, requireRole('driver'), writeLimiter, async (req, res, next) => {
   try {
     const { upi_id } = parseBody(driverProfileSchema, req.body);
     let updated;
@@ -93,18 +107,31 @@ const BOOKING_COLS = `id, user_id, driver_id, pickup_address, pickup_lat, pickup
   drop_address, drop_lat, drop_lng, vehicle_type, helper, item_description,
   scheduled_at, delivered_at, distance_km, price_rs, status, created_at, updated_at,
   cancel_reason, cancelled_by, cancelled_at, payment_method,
-  commission_percent, disputed, dispute_reason`;
+  commission_percent, booking_source, disputed, dispute_reason`;
 
-// Estimates resolve the locked rate: booking snapshot -> vehicle -> global.
+// Estimates resolve the locked rate: driver profile override -> booking
+// snapshot -> rules engine -> vehicle rate -> global. Prefetched once per
+// request (profile + active rules), then applied pure per item — same chain
+// as services/commissionRules.js resolveCommission, so the estimate the
+// driver sees matches what delivery will lock.
 // Snapshot lives on the public booking (set at creation, never rewritten).
-async function estimateResolver() {
+async function estimateResolver(driverId) {
   const { map, fallback } = await vehicleCommissionMap();
+  const [overrideAllowed, rules] = await Promise.all([
+    driverOverrideAllowed(),
+    activeRulesAt(),
+  ]);
+  const profilePct = driverId && overrideAllowed ? await driverOverridePct(driverId) : null;
   return (item) => {
+    if (profilePct !== null) return profilePct;
     if (item.commission_percent !== null && item.commission_percent !== undefined) {
       return Number(item.commission_percent);
     }
     // Public bookings carry API snake_case; rate map keys are DB display form.
-    return map.get(vehicleToDb(item.vehicle_type)) ?? fallback;
+    const vehicleDb = vehicleToDb(item.vehicle_type);
+    const rule = pickRule(rules, { driverId, vehicleTypeDb: vehicleDb });
+    if (rule) return Number(rule.commission_pct);
+    return map.get(vehicleDb) ?? fallback;
   };
 }
 
@@ -114,6 +141,20 @@ function vehicleToDb(api) {
   if (api === 'mini_truck') return 'Mini Truck';
   if (api === 'mini_tractor') return 'Mini Tractor';
   return api;
+}
+
+// WhatsApp trip milestones: ONLY for booking_source = 'WHATSAPP' (WEB
+// customers keep in-app bell + push only). Best-effort — try/catch so the
+// accept/advance response never fails because of WhatsApp delivery.
+async function waTripMilestone(row, send) {
+  if (row.booking_source !== 'WHATSAPP') return;
+  try {
+    const u = await query('SELECT phone FROM users WHERE id = $1', [row.user_id]);
+    if (u.rowCount === 0) return;
+    await send(u.rows[0].phone, row);
+  } catch (err) {
+    console.log(`[wa] trip milestone skipped: ${err?.message ?? err}`);
+  }
 }
 
 // COMMISSION_DUE_LIMIT (Rs): outstanding se zyada baaki ho to naya accept
@@ -190,7 +231,7 @@ driverRoutes.get('/bookings/available', async (req, res, next) => {
     // Pending trips have no payment yet — server-computed estimate
     // (fare + method + commission + earning). Frontend never calculates.
     const bookings = await attachPayments(rows.rows.map(toPublicBooking), 'driver');
-    await attachEstimates(bookings, await estimateResolver());
+    await attachEstimates(bookings, await estimateResolver(req.user.id));
     res.json({
       ok: true,
       page,
@@ -207,7 +248,7 @@ driverRoutes.get('/bookings/available', async (req, res, next) => {
 // Concurrent accepts: only one wins via a single atomic UPDATE ...
 // WHERE status='pending' locks the row, no transaction needed.
 // Commission-due gate: outstanding > COMMISSION_DUE_LIMIT pehle hisab clear karo.
-driverRoutes.patch('/bookings/:id/accept', validateIdParam, maintenanceGate, appUpdateGate, async (req, res, next) => {
+driverRoutes.patch('/bookings/:id/accept', validateIdParam, maintenanceGate, appUpdateGate, writeLimiter, async (req, res, next) => {
   try {
     const balance = await driverBalance(query, req.user.id);
     if (balance.outstanding_paise > dueLimitPaise()) {
@@ -237,6 +278,13 @@ driverRoutes.patch('/bookings/:id/accept', validateIdParam, maintenanceGate, app
         bookingId: accepted.rows[0].id,
         type: 'booking_accepted',
       });
+      // WhatsApp: "Driver found!" — only WHATSAPP bookings, best-effort.
+      await waTripMilestone(accepted.rows[0], (phone, row) =>
+        sendDriverAssigned(phone, {
+          bookingId: row.id,
+          driverName: req.driver.name ?? 'A driver',
+        }),
+      );
       return res.json({ ok: true, booking: toPublicBooking(accepted.rows[0]) });
     }
 
@@ -258,7 +306,7 @@ driverRoutes.patch('/bookings/:id/accept', validateIdParam, maintenanceGate, app
 // the booking stays pending and available to every other driver; it only
 // disappears from THIS driver's available list. Repeat decline -> 409
 // already_declined. Accepting later still works (decline is not a ban).
-driverRoutes.post('/bookings/:id/decline', validateIdParam, maintenanceGate, appUpdateGate, async (req, res, next) => {
+driverRoutes.post('/bookings/:id/decline', validateIdParam, maintenanceGate, appUpdateGate, writeLimiter, async (req, res, next) => {
   try {
     const found = await query(
       'SELECT id, status, vehicle_type FROM bookings WHERE id = $1',
@@ -295,10 +343,11 @@ driverRoutes.post('/bookings/:id/decline', validateIdParam, maintenanceGate, app
 // gross = booking price (never client input), rate = booking creation-time
 // snapshot (never live rate, never driver input).
 // Conditional UPDATE still prevents double-advance on races.
-driverRoutes.patch('/bookings/:id/status', validateIdParam, maintenanceGate, appUpdateGate, async (req, res, next) => {
-  const client = await pool.connect();
+driverRoutes.patch('/bookings/:id/status', validateIdParam, maintenanceGate, appUpdateGate, writeLimiter, async (req, res, next) => {
+  let client;
   try {
-    const { status: nextStatus } = parseBody(driverStatusSchema, req.body);
+    client = await pool.connect();
+    const { status: nextStatus, otp } = parseBody(driverStatusSchema, req.body);
 
     await client.query('BEGIN');
     const found = await client.query(
@@ -310,6 +359,18 @@ driverRoutes.patch('/bookings/:id/status', validateIdParam, maintenanceGate, app
       return res.status(404).json({ ok: false, error: 'not_found' });
     }
     assertTransition(found.rows[0].status, nextStatus, DRIVER_TRANSITIONS);
+
+    // Delivery needs the customer's 6-digit code (minted at in_transit).
+    // Verified INSIDE the transaction so a wrong code never half-applies.
+    if (nextStatus === 'delivered') {
+      const otpErr = await assertDeliveryOtp(client, req.params.id, otp);
+      if (otpErr) {
+        // Attempt was recorded by assertDeliveryOtp; commit to persist it,
+        // then return the error (no status change occurred).
+        await client.query('COMMIT');
+        return res.status(400).json({ ok: false, error: otpErr });
+      }
+    }
 
     // delivered sets delivered_at = now(), other steps leave it untouched (NULL).
     const updated = await client.query(
@@ -325,13 +386,25 @@ driverRoutes.patch('/bookings/:id/status', validateIdParam, maintenanceGate, app
       return res.status(409).json({ ok: false, error: 'invalid_transition' });
     }
 
+    // in_transit mints the customer's delivery-verification code (hash only
+    // is stored; the plain code reaches the customer via detail/tracking and
+    // the WhatsApp trip text below).
+    let deliveryOtpPlain = null;
+    if (nextStatus === 'in_transit') {
+      deliveryOtpPlain = await mintDeliveryOtp(
+        client.query.bind(client),
+        updated.rows[0].id,
+      );
+    }
+
     let payment = null;
     if (nextStatus === 'delivered') {
       const row = updated.rows[0];
-      // CORE RULE: snapshot (creation) -> vehicle rule -> global. Live rate
-      // ya driver input kabhi nahi. Pre-014 rows me snapshot NULL hota hai.
+      // CORE RULE: driver profile override (switch-on) -> snapshot (creation
+      // lock) -> rules engine -> vehicle -> global. Live rate ya driver input
+      // kabhi nahi. Pre-014 rows me snapshot NULL hota hai.
       const snapshotPct = await resolveBookingCommissionPct(
-        { snapshot: row.commission_percent, vehicleDb: row.vehicle_type },
+        { snapshot: row.commission_percent, vehicleDb: row.vehicle_type, driverId: row.driver_id },
         client.query.bind(client),
       );
       payment = await insertPaymentTx(client, {
@@ -365,6 +438,22 @@ driverRoutes.patch('/bookings/:id/status', validateIdParam, maintenanceGate, app
       });
     }
 
+    // WhatsApp trip milestones (only WHATSAPP bookings, best-effort —
+    // never blocks the status advance; provider=none just logs).
+    if (nextStatus === 'in_transit') {
+      await waTripMilestone(updated.rows[0], (phone, row) =>
+        sendTripStarted(phone, { bookingId: row.id, deliveryOtp: deliveryOtpPlain }),
+      );
+    } else if (nextStatus === 'arrived') {
+      await waTripMilestone(updated.rows[0], (phone, row) =>
+        sendDriverArriving(phone, { bookingId: row.id }),
+      );
+    } else if (nextStatus === 'delivered') {
+      await waTripMilestone(updated.rows[0], (phone, row) =>
+        sendBookingCompleted(phone, { bookingId: row.id, fareRs: Number(row.price_rs) }),
+      );
+    }
+
     if (payment) {
       // Best-effort: delivery succeeds even if audit fails. COD stays
       // 'pending' until the driver confirms — never logged as collected here.
@@ -383,7 +472,7 @@ driverRoutes.patch('/bookings/:id/status', validateIdParam, maintenanceGate, app
     }
     next(err);
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 
@@ -406,7 +495,7 @@ driverRoutes.get('/commission-due', async (req, res, next) => {
 
 // POST /api/driver/bookings/:id/flag-dispute — apni assigned trip par flag.
 // Sirf flag hai — commission/paisa auto-change nahi hota.
-driverRoutes.post('/bookings/:id/flag-dispute', validateIdParam, async (req, res, next) => {
+driverRoutes.post('/bookings/:id/flag-dispute', validateIdParam, writeLimiter, async (req, res, next) => {
   try {
     const { reason } = parseBody(disputeSchema, req.body);
     const found = await query('SELECT id FROM bookings WHERE id = $1 AND driver_id = $2', [
@@ -497,7 +586,7 @@ driverRoutes.get('/bookings', async (req, res, next) => {
     ]);
     // Actual payment where delivered; estimate where still active.
     const bookings = await attachPayments(rows.rows.map(toPublicBooking), 'driver');
-    await attachEstimates(bookings, await estimateResolver());
+    await attachEstimates(bookings, await estimateResolver(req.user.id));
     res.json({
       ok: true,
       page,
@@ -518,6 +607,7 @@ driverRoutes.post(
   '/bookings/:id/location',
   validateIdParam,
   trackingLimiter,
+  writeLimiter,
   async (req, res, next) => {
     try {
       const { lat, lng, accuracy_m, speed_mps, heading_deg } = parseBody(locationReportSchema, req.body);

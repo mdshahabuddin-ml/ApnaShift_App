@@ -18,6 +18,7 @@ import {
 import { logAuditTx } from '../services/audit.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { requireVerifiedDriver } from '../middleware/driver.js';
+import { writeLimiter } from '../middleware/writeLimiter.js';
 import { validateIdParam } from '../utils/validate.js';
 import {
   parseBody,
@@ -85,10 +86,11 @@ driverSettlementRoutes.use(requireAuth, requireRole('driver'), requireVerifiedDr
 // customer handed over full COD fare. Explicit only: the row must be a
 // pending cash payment on a delivered booking of this driver. Repeat hits
 // 409 already_confirmed (never double-counts).
-driverSettlementRoutes.post('/payments/:id/confirm-cash', validateIdParam, async (req, res, next) => {
+driverSettlementRoutes.post('/payments/:id/confirm-cash', validateIdParam, writeLimiter, async (req, res, next) => {
   const param = req.params.id;
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await client.query('BEGIN');
     const found = await client.query(
       `SELECT p.id, p.payment_method, p.payment_status, p.driver_id,
@@ -138,7 +140,7 @@ driverSettlementRoutes.post('/payments/:id/confirm-cash', validateIdParam, async
     }
     next(err);
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 
@@ -154,6 +156,55 @@ driverSettlementRoutes.get('/settlement-periods', async (req, res, next) => {
       limit,
     });
     res.json({ ok: true, page, limit, total, periods: withNames(rows, driverNames) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/driver/settlements — own settlements (payout receipts), paginated.
+driverSettlementRoutes.get('/settlements', async (req, res, next) => {
+  try {
+    const { page = 1, limit = 20 } = req.query;
+    const pageNum = Math.max(1, Number(page) || 1);
+    const limitNum = Math.min(100, Math.max(1, Number(limit) || 20));
+    const offset = (pageNum - 1) * limitNum;
+
+    const [rows, count] = await Promise.all([
+      query(
+        `SELECT s.id, s.driver_id, s.amount, s.method, s.reference_no,
+                s.notes, s.settled_at, s.created_at,
+                s.settlement_period_id, sp.week_start, sp.week_end
+           FROM settlements s
+           LEFT JOIN settlement_periods sp ON sp.id = s.settlement_period_id
+          WHERE s.driver_id = $1
+          ORDER BY s.settled_at DESC
+          LIMIT $2 OFFSET $3`,
+        [req.user.id, limitNum, offset],
+      ),
+      query('SELECT COUNT(*) AS total FROM settlements WHERE driver_id = $1', [req.user.id]),
+    ]);
+
+    res.json({
+      ok: true,
+      page: Number(page),
+      limit: limitNum,
+      total: Number(count.rows[0].total),
+      settlements: rows.rows.map((s) => ({
+        id: s.id,
+        driver_id: s.driver_id,
+        amount_rs: Number(s.amount),
+        method: s.method,
+        reference_no: s.reference_no,
+        notes: s.notes,
+        settled_at: s.settled_at,
+        created_at: s.created_at,
+        settlement_period: s.settlement_period_id ? {
+          id: s.settlement_period_id,
+          week_start: s.week_start instanceof Date ? s.week_start.toISOString().slice(0, 10) : s.week_start,
+          week_end: s.week_end instanceof Date ? s.week_end.toISOString().slice(0, 10) : s.week_end,
+        } : null,
+      })),
+    });
   } catch (err) {
     next(err);
   }
@@ -206,9 +257,10 @@ adminSettlementRoutes.use(requireAuth, requireRole('admin'));
 
 // POST /api/admin/settlement-periods/generate {driver_id?, week_start?}
 // Idempotent: existing weeks are skipped (UNIQUE backstop), never doubled.
-adminSettlementRoutes.post('/settlement-periods/generate', async (req, res, next) => {
-  const client = await pool.connect();
+adminSettlementRoutes.post('/settlement-periods/generate', writeLimiter, async (req, res, next) => {
+  let client;
   try {
+    client = await pool.connect();
     const { driver_id, week_start } = parseBody(periodGenerateSchema, req.body);
     await client.query('BEGIN');
     const out = await generatePeriodsTx(client, {
@@ -226,7 +278,7 @@ adminSettlementRoutes.post('/settlement-periods/generate', async (req, res, next
     }
     next(err);
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 
@@ -309,9 +361,10 @@ adminSettlementRoutes.get('/settlement-periods/:id', validateIdParam, async (req
 
 // POST /api/admin/settlement-periods/:id/payments — controlled verification:
 // money moves only here, FIFO inside the week, receipt linked to the week.
-adminSettlementRoutes.post('/settlement-periods/:id/payments', validateIdParam, async (req, res, next) => {
-  const client = await pool.connect();
+adminSettlementRoutes.post('/settlement-periods/:id/payments', validateIdParam, writeLimiter, async (req, res, next) => {
+  let client;
   try {
+    client = await pool.connect();
     const { amount_rs, method, reference_no, notes } = parseBody(periodPaySchema, req.body);
     await client.query('BEGIN');
     const out = await payPeriodTx(client, {
@@ -342,15 +395,16 @@ adminSettlementRoutes.post('/settlement-periods/:id/payments', validateIdParam, 
     }
     next(err);
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 
 // PATCH /api/admin/settlement-periods/:id/dispute + /resolve — verify flow.
 // PAID is final (409); DISPUTED freezes pay until an admin resolves.
-adminSettlementRoutes.patch('/settlement-periods/:id/dispute', validateIdParam, async (req, res, next) => {
-  const client = await pool.connect();
+adminSettlementRoutes.patch('/settlement-periods/:id/dispute', validateIdParam, writeLimiter, async (req, res, next) => {
+  let client;
   try {
+    client = await pool.connect();
     const { reason } = parseBody(periodDisputeSchema, req.body);
     await client.query('BEGIN');
     const period = await disputePeriodTx(client, {
@@ -368,13 +422,14 @@ adminSettlementRoutes.patch('/settlement-periods/:id/dispute', validateIdParam, 
     }
     next(err);
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 
-adminSettlementRoutes.patch('/settlement-periods/:id/resolve', validateIdParam, async (req, res, next) => {
-  const client = await pool.connect();
+adminSettlementRoutes.patch('/settlement-periods/:id/resolve', validateIdParam, writeLimiter, async (req, res, next) => {
+  let client;
   try {
+    client = await pool.connect();
     await client.query('BEGIN');
     const period = await resolvePeriodTx(client, { periodId: req.params.id, adminId: req.user.id });
     await client.query('COMMIT');
@@ -387,6 +442,6 @@ adminSettlementRoutes.patch('/settlement-periods/:id/resolve', validateIdParam, 
     }
     next(err);
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });

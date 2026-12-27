@@ -39,7 +39,7 @@ a{color:inherit}
 
 /* ===== Header ===== */
 .site-header{background:var(--navy);color:#fff;position:sticky;top:0;z-index:60;box-shadow:0 1px 0 rgba(255,255,255,.08)}
-.site-header-inner{max-width:1360px;margin:0 auto;display:flex;align-items:center;gap:18px;padding:12px 28px}
+.site-header-inner{max-width:1360px;margin:0 auto;display:flex;align-items:center;gap:18px;padding:12px 28px;flex-wrap:wrap;row-gap:10px}
 .site-brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;flex:0 0 auto}
 .logo-mark{width:52px;height:34px;flex:0 0 52px}
 .logo-text{font-family:"Plus Jakarta Sans",sans-serif;font-weight:800;font-size:1.55rem;line-height:1;letter-spacing:-.5px;color:var(--yellow)}
@@ -208,6 +208,11 @@ fieldset.field legend .req{color:var(--red)}
 .map-modal{background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);max-width:560px;width:100%;padding:18px 16px;max-height:92vh;overflow:auto}
 .map-modal h2{color:var(--navy);font-size:1.2rem;margin:0 0 8px}
 #pickMap{height:min(60vh,420px);min-height:260px;border:1.5px solid var(--navy);border-radius:10px;background:#eef1f7;z-index:0}
+.map-here{width:100%;margin:0 0 8px}
+.map-hint{margin:2px 0 8px;font-size:.82rem;color:var(--muted,#5b6070)}
+.other-pin{width:28px;height:28px;border-radius:50%;border:3px solid #fff;color:#fff;font:800 13px/22px system-ui,sans-serif;text-align:center;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.other-pin.pickup{background:#1a7a3a}
+.other-pin.drop{background:#c0392b}
 @media(max-width:480px){.map-backdrop{padding:8px}.map-modal{padding:12px}}
 
 /* ===== Footer ===== */
@@ -903,8 +908,10 @@ fieldset.field legend .req{color:var(--red)}
 <div class="map-backdrop" id="mapModal" role="dialog" aria-modal="true" aria-labelledby="mapTitle">
   <div class="map-modal">
     <h2 id="mapTitle" data-i18n="pg_booking_40">Choose location</h2>
+    <button type="button" class="btn-est map-here" id="mapHereBtn">📍 Use my current location</button>
     <div id="pickMap" role="img" aria-label="Map to choose pickup or drop location"></div>
     <p class="loc-status" id="mapPickStatus" data-i18n="pg_booking_41">Drag the map to move • use +/− or pinch to zoom • tap to drop the pin.</p>
+    <p class="map-hint">Tap the exact spot — the map zooms in there. Tap again or drag the pin to fine-tune.</p>
     <div class="btnrow">
       <button type="button" class="btn" id="mapConfirmBtn" data-i18n="pg_booking_42">Use this location</button>
       <button type="button" class="btn-est" id="mapCloseBtn" data-i18n="pg_booking_43">Cancel</button>
@@ -958,9 +965,19 @@ fieldset.field legend .req{color:var(--red)}
     catch(e){ return null; }
   }
   if(!getToken()){
-    window.location.href = "user-auth.html";
+    window.location.href = "user-auth.html?next=booking.html";
     return;
   }
+  // A stored token can be expired/invalid (JWT lifetime 7d). Without this
+  // check the page looked logged-in while every API call failed 401:
+  // no address suggestions, map lookup silently fell back to GPS, booking
+  // failed. Verify once on load; expired -> clear it and log in again.
+  fetch(window.API_BASE_URL + "/api/auth/me", { headers: { "Authorization": "Bearer " + getToken() } })
+    .then(function(r){
+      if(r.status !== 401) return;
+      try { localStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(TOKEN_KEY); } catch(e){}
+      window.location.href = "user-auth.html?next=booking.html&expired=1";
+    }).catch(function(){ /* offline: keep the page; calls show their own errors */ });
 
   function showAlert(type, msg){
     alertBox.className = "alert show " + (type === "ok" ? "ok" : type === "info" ? "info" : "err");
@@ -1057,15 +1074,17 @@ fieldset.field legend .req{color:var(--red)}
       });
   }
 
-  // ---- Map picker (Geoapify tiles via /api/geo/config, OSM fallback) ----
+  // ---- Map picker (OpenStreetMap tiles via /api/geo/config) ----
   // Lat/lng live in hidden inputs (same IDs/names the backend expects).
-  // Address suggestions (Geoapify proxy) + map pin only FILL them —
-  // range validation below is untouched.
-  var TILE_TEMPLATE = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-  var TILE_ATTRIB = "&copy; OpenStreetMap contributors";
-  // Backup basemap (CARTO voyager, free quota, OSM data): OSM's own servers
-  // 403-block some networks/IPs (tile usage policy) — after a few failed
-  // tiles we jump here automatically so the picker never stays blank.
+  // Address suggestions (server-side Nominatim proxy) + map pin only FILL
+  // them — range validation below is untouched.
+  // OpenStreetMap data (CARTO raster, keyless) via our own server — works
+  // before login, no API key anywhere. Never tile.openstreetmap.org: OSM
+  // 403-blocks it ("Access blocked").
+  var TILE_TEMPLATE = API_BASE_URL + "/api/geo/tiles/{z}/{x}/{y}.png";
+  var TILE_ATTRIB = "&copy; OpenStreetMap contributors &copy; CARTO";
+  // Backup basemap: CARTO loaded straight from the browser, same OSM data.
+  // Used when the server-side tile proxy fails — the picker never stays blank.
   var CARTO_TEMPLATE = "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png";
   var CARTO_ATTRIB = "&copy; OpenStreetMap contributors &copy; CARTO";
   var tileErrCount = 0, cartoActive = false;
@@ -1097,9 +1116,9 @@ fieldset.field legend .req{color:var(--red)}
       if(b && b.ok && b.tiles && b.tiles.template) TILE_TEMPLATE = b.tiles.template;
       if(b && b.ok && b.tiles && b.tiles.attribution) TILE_ATTRIB = b.tiles.attribution;
       // Config map khulne ke baad aaye to bani hui layer upgrade karo.
-      // Geoapify preferred hai — backup par gaye hon to wapas lao.
+      // Keyless OSM/CARTO template hai — backup par gaye hon to wapas lao.
       try {
-        if(pickTiles && TILE_TEMPLATE.indexOf("geoapify") !== -1){
+        if(pickTiles && TILE_TEMPLATE){
           tileErrCount = 0; cartoActive = false;
           pickTiles.setUrl(TILE_TEMPLATE);
           if(mapPickStatus && mapModal && mapModal.classList.contains("show") &&
@@ -1108,13 +1127,6 @@ fieldset.field legend .req{color:var(--red)}
             if(c) mapPickStatus.textContent = "Picked: " + c.lat.toFixed(5) + ", " + c.lng.toFixed(5);
           }
         }
-      } catch(e){}
-      // Public map key travels inside the tile template (standard pattern,
-      // referrer-restricted in the Geoapify dashboard). Reuse it for direct
-      // forward-geocoding — no new key, no new service.
-      try {
-        var m = String(TILE_TEMPLATE || "").match(/[?&]apiKey=([^&]+)/);
-        if(m && m[1]) GEOAPIFY_KEY = decodeURIComponent(m[1]);
       } catch(e){}
     }).catch(function(){
       /* OSM fallback rehne do + PIN banner dikhao (map service down ho sakti hai). */
@@ -1186,38 +1198,66 @@ fieldset.field legend .req{color:var(--red)}
     });
     pickTiles.addTo(pickMap);
     pickMarker = L.marker(center, { draggable: true }).addTo(pickMap);
-    // Pan/zoom moves the map under the pin: keep the marker glued to the
-    // center so it stays visible and always reflects the chosen point.
-    pickMap.on("moveend", function(){
-      var c = pickMap.getCenter();
-      if(pickMarker) pickMarker.setLatLng(c);
-      showPicked(c);
-    });
+    // The pin is anchored to the point the customer chose. (It used to be
+    // glued to the map CENTER on every pan/zoom — wheel-zoom zooms around
+    // the cursor, so the center moved and the pin jumped off the chosen spot.)
     pickMarker.on("dragend", function(){
       showPicked(pickMarker.getLatLng());
     });
-    // Tap/click drops the pin exactly where the customer pointed.
+    // Tap/click drops the pin exactly where the customer pointed. From a
+    // zoomed-out view the first tap also zooms in ON that point to street
+    // level, so one more tap/drag lands on the exact building.
     pickMap.on("click", function(ev){
       if(pickMarker) pickMarker.setLatLng(ev.latlng);
       showPicked(ev.latlng);
+      if(pickMap.getZoom() < PRECISE_ZOOM) pickMap.setView(ev.latlng, PRECISE_ZOOM);
     });
+  }
+  // Street level: one tap ~= a few metres (city view zoom 12 ~= 40 m/tap).
+  var PRECISE_ZOOM = 17;
+  // Pickup/drop closer than this = the same place (wrong pin, not a trip).
+  var SAME_PLACE_M = 150;
+  function metersBetween(a, b){
+    var R = 6371000, rad = Math.PI / 180;
+    var dLa = (b.lat - a.lat) * rad, dLo = (b.lng - a.lng) * rad;
+    var s = Math.sin(dLa / 2) * Math.sin(dLa / 2) +
+      Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLo / 2) * Math.sin(dLo / 2);
+    return 2 * R * Math.asin(Math.sqrt(s));
+  }
+  // The OTHER end of the trip, shown while picking (green P / red D), so
+  // the customer always sees both points and can't stack them.
+  var otherMarker = null;
+  function showOtherPoint(which){
+    if(!pickMap || typeof L === "undefined") return;
+    if(otherMarker){ try { pickMap.removeLayer(otherMarker); } catch(e){} otherMarker = null; }
+    var isPickup = which === "pickup";
+    var pt = isPickup ? locValues("dropLat", "dropLng") : locValues("pickupLat", "pickupLng");
+    if(!pt) return;
+    otherMarker = L.marker([pt.lat, pt.lng], {
+      interactive: false,
+      keyboard: false,
+      icon: L.divIcon({
+        className: "",
+        html: '<div class="other-pin ' + (isPickup ? "drop" : "pickup") + '">' + (isPickup ? "D" : "P") + "</div>",
+        iconSize: [28, 28],
+        iconAnchor: [14, 14]
+      })
+    }).addTo(pickMap);
   }
   function showPicked(ll){
     pickPoint = { lat: ll.lat, lng: ll.lng };
     if(mapPickStatus) mapPickStatus.textContent = "Picked: " + ll.lat.toFixed(5) + ", " + ll.lng.toFixed(5);
   }
   // Sensible default: if the address box has text but no coords yet,
-  // resolve it through Geoapify FORWARD GEOCODING (/v1/geocode/search)
-  // FIRST and open the map at the returned coordinates. The request uses
-  // the existing public map key (from the tile template — same key, no new
-  // service) with filter=countrycode:in. Only the FIRST result with
-  // numeric lat/lon AND country_code === "in" is used; anything else means
-  // "not found" — the map never opens at an unrelated place and there are
-  // no hardcoded fallback coordinates anywhere in this flow.
-  // TEMP DEBUG (console only, never the request URL/key): enteredAddress,
+  // resolve it through the SERVER-SIDE OpenStreetMap geocoder first
+  // (GET /api/geo/autocomplete, Nominatim, India-filtered — no key reaches
+  // the browser) and open the map at the returned coordinates. Only the
+  // first result with numeric lat/lon is used; anything else means "not
+  // found" — the map never opens at an unrelated place and there are no
+  // hardcoded fallback coordinates anywhere in this flow.
+  // TEMP DEBUG (console only, never a request URL): enteredAddress,
   // response, formatted, lat, lon, country_code.
   var GEO_DEBUG = true;
-  var GEOAPIFY_KEY = null;
   function indiaQuery(q){
     return String(q || "").trim();
   }
@@ -1225,31 +1265,43 @@ fieldset.field legend .req{color:var(--red)}
     var addrEl = document.getElementById(which === "pickup" ? "pickupAddr" : "dropAddr");
     var enteredAddress = addrEl ? String(addrEl.value || "").trim() : "";
     if(GEO_DEBUG){ try { console.log("[geo] enteredAddress:", enteredAddress); } catch(e){} }
-    if(enteredAddress.length < 3 || !GEOAPIFY_KEY) return Promise.resolve(null);
-    // NOTE: request URL holds the key — it is NEVER logged.
-    var url = "https://api.geoapify.com/v1/geocode/search?text=" + encodeURIComponent(indiaQuery(enteredAddress)) +
-      "&filter=countrycode:in&limit=5&format=json&apiKey=" + encodeURIComponent(GEOAPIFY_KEY);
-    return fetch(url)
-    .then(function(r){ return r.json().catch(function(){ return null; }); })
-    .then(function(data){
-      if(GEO_DEBUG){ try { console.log("[geo] response:", JSON.stringify(data).slice(0, 800)); } catch(e){} }
-      var arr = (data && Array.isArray(data.results)) ? data.results : [];
-      for(var i = 0; i < arr.length; i++){
-        var r = arr[i] || {};
-        var okNumbers = (typeof r.lat === "number") && (typeof r.lon === "number");
-        if(!okNumbers || r.lat < -90 || r.lat > 90 || r.lon < -180 || r.lon > 180) continue;
-        if(r.country_code !== "in") continue;
-        if(GEO_DEBUG){
-          try {
-            console.log("[geo] formatted:", r.formatted);
-            console.log("[geo] lat:", r.lat, "lon:", r.lon, "country_code:", r.country_code);
-          } catch(e){}
-        }
-        // Leaflet wants (latitude, longitude) — Geoapify gives lat + lon.
-        // Map lon -> lng explicitly; never swap.
-        return { lat: r.lat, lng: r.lon };
+    if(enteredAddress.length < 3) return Promise.resolve(null);
+    // Server-side OpenStreetMap lookup (/api/geo/autocomplete, India-filtered) —
+    // the key never reaches the browser. NO proximity bias here: biasing to
+    // the other pin pulled fuzzy addresses next to it (drop "VT Road"
+    // resolved to a street beside the pickup).
+    function lookup(text){
+      return fetch(API_BASE_URL + "/api/geo/autocomplete?text=" + encodeURIComponent(indiaQuery(text)) + "&limit=5", {
+        headers: { "Authorization": "Bearer " + getToken() }
+      })
+      .then(function(r){ return r.json().catch(function(){ return null; }); })
+      .then(function(b){ return (b && b.ok && Array.isArray(b.results)) ? b.results : []; })
+      .catch(function(){ return []; });
+    }
+    // Prefer the match whose NAME is the first part the customer typed:
+    // "World Trade Park, JLN Marg Flyover, …" -> World Trade Park, not the
+    // flyover the provider ranks first for the long text.
+    var head = enteredAddress.split(",")[0].trim().toLowerCase();
+    function byName(list){
+      if(head.length < 4) return null;
+      for(var k = 0; k < list.length; k++){
+        if(String(list[k].formatted || "").toLowerCase().indexOf(head) === 0) return list[k];
       }
       return null;
+    }
+    var words = enteredAddress.replace(/[,\d]+/g, " ").trim().split(/\s+/);
+    var city = words.length ? words[words.length - 1] : "";
+    return lookup(enteredAddress).then(function(list){
+      var hit = byName(list);
+      // Not in the top matches: ask again with just "<name> <city>".
+      if(hit || head.length < 4 || head.indexOf(city.toLowerCase()) >= 0) return hit || list[0] || null;
+      return lookup(head + " " + city).then(function(list2){ return byName(list2) || list[0] || null; });
+    }).then(function(r){
+      if(!r || !isFinite(Number(r.lat)) || !isFinite(Number(r.lng))) return null;
+      if(GEO_DEBUG){ try { console.log("[geo] resolved:", r.formatted, r.lat, r.lng, r.result_type); } catch(e){} }
+      // precise=false: only an AREA matched (PIN code / city) — its centre
+      // can be kilometres from the real place, so never treat it as exact.
+      return { lat: Number(r.lat), lng: Number(r.lng), precise: r.precise !== false, label: r.formatted || "" };
     }).catch(function(){ return null; });
   }
   function setLocStatus(which, msg){
@@ -1265,19 +1317,36 @@ fieldset.field legend .req{color:var(--red)}
     pickTarget = which;
     var cur = which === "pickup" ? locValues("pickupLat", "pickupLng") : locValues("dropLat", "dropLng");
     if(cur){
-      // Saved coords (picked suggestion / earlier pin) — open right there.
-      openMapAt(which, cur);
+      // Saved coords (picked suggestion / earlier pin) — open right there,
+      // at street level so the pin can be checked/fine-tuned immediately.
+      openMapAt(which, cur, PRECISE_ZOOM);
       return;
     }
     // No saved coords: pehle typed address geocode karo, phir device
     // location, phir authorized India default (Jaipur). Kabhi 0,0 / ocean /
     // random jagah nahi.
     setLocStatus(which, "Locating…");
+    var otherPt = which === "pickup" ? locValues("dropLat", "dropLng") : locValues("pickupLat", "pickupLng");
     geocodeAddress(which).then(function(found){
-      if(found) return { at: found, zoom: 16, silent: true };
+      if(found && found.precise) return { at: found, zoom: PRECISE_ZOOM, silent: true };
+      if(found){
+        return { at: found, zoom: 14, silent: false,
+          msg: "Only the area was found (" + found.label + "), not the exact place — check the spelling, or tap the exact " +
+            (which === "pickup" ? "pickup" : "drop-off") + " location on the map." };
+      }
+      // Address not found. For DROP never fall back to the device location
+      // (that is where the customer stands = the pickup) — that is how both
+      // pins ended up on the same spot. Show the pickup's area instead and
+      // ask for a tap on the real drop-off point.
+      if(which === "drop" && otherPt){
+        return { at: otherPt, zoom: 13, silent: false,
+          msg: "Drop-off address not found on the map — tap the actual drop-off location (green P is your pickup)." };
+      }
       return locateMe().then(function(here){
-        if(here) return { at: here, zoom: 14, silent: true };
-        return { at: { lat: JAIPUR[0], lng: JAIPUR[1] }, zoom: 12, silent: false };
+        if(here) return { at: here, zoom: PRECISE_ZOOM, silent: false,
+          msg: "Address not found — showing your current location. Move the pin if the " + which + " is elsewhere." };
+        return { at: { lat: JAIPUR[0], lng: JAIPUR[1] }, zoom: 12, silent: false,
+          msg: "Address not found — showing Jaipur. Tap the actual " + which + " location." };
       });
     }).then(function(res){
       if(!res){
@@ -1287,8 +1356,9 @@ fieldset.field legend .req{color:var(--red)}
         return;
       }
       if(!res.silent){
-        showAlert("err", "Location not found. Showing Jaipur — drag the pin to your location.");
-        setLocStatus(which, "Location not found. Showing Jaipur — drag the pin to your location.");
+        // Shown inside the map (where the customer is looking) + on the form.
+        setLocStatus(which, res.msg);
+        setTimeout(function(){ if(mapPickStatus) mapPickStatus.textContent = res.msg; }, 350);
       } else {
         hideAlert();
       }
@@ -1308,6 +1378,7 @@ fieldset.field legend .req{color:var(--red)}
     if(mapPickStatus) mapPickStatus.textContent = "Picked: " + pickPoint.lat.toFixed(5) + ", " + pickPoint.lng.toFixed(5);
     if(mapModal) mapModal.classList.add("show");
     ensureMap(center, openZoom);
+    showOtherPoint(which);
     if(pickMap){
       // Hidden modal me size 0 hota hai — paint ke baad do baar fix karo
       // taaki tiles grey na rahen.
@@ -1335,11 +1406,29 @@ fieldset.field legend .req{color:var(--red)}
           var lng = pos && pos.coords ? pos.coords.longitude : NaN;
           if(!isFinite(lat) || !isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180){ resolve(null); return; }
           resolve({ lat: lat, lng: lng });
-        }, function(){ resolve(null); }, { enableHighAccuracy: true, maximumAge: 60000, timeout: 8000 });
+        }, function(){ resolve(null); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 });
       } catch(e){ resolve(null); }
     });
   }
   function closeMap(){ if(mapModal) mapModal.classList.remove("show"); pickTarget = null; }
+  // "Use my current location" inside the picker: GPS -> pin + street zoom.
+  var mapHereBtn = document.getElementById("mapHereBtn");
+  if(mapHereBtn) mapHereBtn.addEventListener("click", function(){
+    if(!pickMap) return;
+    mapHereBtn.disabled = true;
+    if(mapPickStatus) mapPickStatus.textContent = "Finding your location…";
+    locateMe().then(function(here){
+      mapHereBtn.disabled = false;
+      if(!here){
+        if(mapPickStatus) mapPickStatus.textContent = "Could not get your location — allow location access, or tap the map.";
+        return;
+      }
+      var ll = L.latLng(here.lat, here.lng);
+      pickMap.setView(ll, 18);
+      if(pickMarker) pickMarker.setLatLng(ll);
+      showPicked(ll);
+    });
+  });
   var pickupMapBtn = document.getElementById("pickupMapBtn");
   var dropMapBtn = document.getElementById("dropMapBtn");
   if(pickupMapBtn) pickupMapBtn.addEventListener("click", function(){ openMap("pickup"); });
@@ -1353,13 +1442,23 @@ fieldset.field legend .req{color:var(--red)}
   var mapConfirmBtn = document.getElementById("mapConfirmBtn");
   if(mapConfirmBtn) mapConfirmBtn.addEventListener("click", function(){
     if(!pickTarget || !pickPoint) return;
+    var otherEnd = pickTarget === "pickup" ? locValues("dropLat", "dropLng") : locValues("pickupLat", "pickupLng");
+    if(otherEnd){
+      var gap = metersBetween(pickPoint, otherEnd);
+      if(gap < SAME_PLACE_M){
+        if(mapPickStatus) mapPickStatus.textContent = "This is the same place as the " +
+          (pickTarget === "pickup" ? "drop-off" : "pickup") + " (" + Math.round(gap) +
+          " m apart). Tap the actual " + (pickTarget === "pickup" ? "pickup" : "drop-off") + " location.";
+        return;
+      }
+    }
     if(pickTarget === "pickup") setLoc("pickupLat", "pickupLng", pickPoint.lat, pickPoint.lng);
     else setLoc("dropLat", "dropLng", pickPoint.lat, pickPoint.lng);
     hideAlert();
     closeMap();
   });
 
-  // Geoapify address autocomplete (server-side proxy /api/geo/autocomplete —
+  // OpenStreetMap address autocomplete (server-side proxy /api/geo/autocomplete —
   // key backend env me rehta hai). Suggestion chunne par lat/lng auto-bharte hain.
   function attachAutocomplete(addrId, latId, lngId, listId){
     var addr = document.getElementById(addrId);
@@ -1436,7 +1535,7 @@ fieldset.field legend .req{color:var(--red)}
       if(picked && pickMap && mapModal && mapModal.classList.contains("show") && typeof L !== "undefined"){
         try {
           var ll = L.latLng(picked.lat, picked.lng);
-          pickMap.setView(ll, 16);
+          pickMap.setView(ll, PRECISE_ZOOM);
           if(pickMarker) pickMarker.setLatLng(ll);
           showPicked(ll);
           if(GEO_DEBUG){ try { console.log("[geo] map.setView passed:", picked.lat, picked.lng, "zoom: 16"); } catch(e2){} }
@@ -1660,6 +1759,14 @@ fieldset.field legend .req{color:var(--red)}
         bad(dropLngEl);
       } else { setErr("f-dropLat", "dropLng-err", dropLngEl, ""); }
     }
+    // Pickup and drop on (almost) the same spot = a pin was confirmed in the
+    // wrong place (typically both maps opened at the device location).
+    if([pLat, pLng, dLat, dLng].every(function(v){ return typeof v === "number" && isFinite(v); }) &&
+       metersBetween({ lat: pLat, lng: pLng }, { lat: dLat, lng: dLng }) < SAME_PLACE_M){
+      setErr("f-dropLat", "dropLat-err", dropLatEl,
+        "Pickup and drop-off are the same place on the map. Choose the actual drop-off location.");
+      bad(dropLatEl);
+    }
 
     if(VEHICLES.indexOf(vehicle.value) === -1){
       setErr("f-vehicle", "vehicle-err", vehicle, "Choose a vehicle from the list.");
@@ -1772,6 +1879,14 @@ fieldset.field legend .req{color:var(--red)}
     }
     if(result.status === 401){
       window.location.href = "user-auth.html";
+      return;
+    }
+    // 423 = admin maintenance mode: bookings + estimates are paused on
+    // purpose. Show the admin's message instead of a misleading "try again".
+    if(result.status === 423 || code === "maintenance_active"){
+      var until = body.until ? " Expected back: " + new Date(body.until).toLocaleString() + "." : "";
+      showAlert("err", "Bookings are paused for maintenance — " +
+        (body.message || "please check back shortly.") + until);
       return;
     }
     if(result.status === 409 || code === "distance_too_far"){

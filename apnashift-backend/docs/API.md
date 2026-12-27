@@ -232,27 +232,39 @@ Retention: `driver_locations` rows 30 din baad `npm run tracking:prune` se delet
 (`TRACK_RETENTION_DAYS`). Real-time hub in-memory hai (single instance) —
 multi-instance par Redis chahiye (limitation dekho).
 
-## Geoapify (maps + geocode + routing — key backend env me)
+## OpenStreetMap (maps + geocode + routing — keyless)
 
-Key `GEOAPIFY_API_KEY` sirf backend `.env` me rehti hai — HTML/JS me hard-code
-mana hai. Tile template runtime me milta hai, geocode/route server-side proxy
-hote hain (quota bachane ke liye auth + 100/15min limiter).
+`GEOAPIFY_API_KEY` retired hai: ab koi map key nahi hai. Teeno upstream
+keyless hain — geocoding **Nominatim** (OSM ka apna geocoder), routing
+**OSRM**, tiles **CARTO** (OSM data raster). Isliye backend `.env` me koi map
+secret nahi rehta. Tile template runtime me milta hai, geocode/route
+server-side proxy hote hain (auth + 100/15min limiter, taaki free-but-policed
+upstreams ka abuse na ho). Nominatim policy: 1 req/sec
+(`NOMINATIM_MIN_INTERVAL_MS`, default 1100) — request queue me baithti hain.
 
 ### GET /api/geo/config (auth, koi bhi role)
 `{ tiles: { template, attribution }, thresholds: { stale_after_ms,
-offline_after_ms }, geoapify: { enabled } }`. Key missing ho to `enabled:
-false` + OSM fallback template. Frontend (`tracking.html`) isi se Leaflet
-tiles lagata hai — driver marker + heading arrow, pickup/drop markers,
-Geoapify route polyline (fallback straight line), status badge, last-update time.
+offline_after_ms }, osm: { enabled } }`. Template hamesha hamara
+`/api/geo/tiles/{z}/{x}/{y}.png` proxy hai (default `MAP_TILES_ENABLED=true`);
+`MAP_TILES_ENABLED=false` par browser seedha CARTO (OSM data) tiles lega —
+map dono hi me render hota hai. `tile.openstreetmap.org` kabhi nahi: OSM apni
+tile usage policy par apps ko 403 karta hai. Frontend (`tracking.html`) isi se
+Leaflet tiles lagata hai — driver marker + heading arrow, pickup/drop markers,
+OSM route polyline (fallback straight line), status badge, last-update time.
 
 ### GET /api/geo/autocomplete?text=&limit=&lat=&lng= (auth)
 Address suggestions (default 5, max 10; `text` min 3 chars; optional
-proximity bias `lat/lng`). Sirf `{ formatted, lat, lng }` milta hai.
+proximity bias `lat/lng`). Nominatim me bias ka param nahi hai — result
+`countrycodes=in` se filter hote hain aur bias diya ho to server par hi
+distance se re-rank karke `limit` tak kaat diya jata hai. Response me
+`{ formatted, lat, lng, result_type, precise }` milta hai; `precise:false`
+matlab AREA match hai (PIN/city ka centre, exact spot nahi).
 `booking.html` pickup/drop fields me datalist suggestions isi se aate hain.
 
 ### GET /api/geo/route?pickup_lat=&pickup_lng=&drop_lat=&drop_lng= (auth)
-Driving route pickup→drop: `{ distance_m, duration_s, geometry: [{lat,lng}]
-(max 200 points) }`. Tracking map polyline isi se banta hai.
+Driving route pickup→drop (OSRM): `{ distance_m, duration_s, geometry:
+[{lat,lng}] (max 200 points) }`. Aisi koi route na bane to `422 no_route` —
+tracking map straight line par fallback karta hai. Polyline isi se banti hai.
 
 ## WhatsApp booking (Meta credentials NOT required)
 
@@ -560,3 +572,173 @@ prune, failed-only retry. 30s ticker `server.js` se start hota hai
 (`startReleaseTicker`). Bina `FCM_*` creds: dispatcher
 `{skipped:'awaiting_credentials'}` — rows untouched (staged activation:
 creds aate hi on).
+
+## Super Admin Control Center (Phases A-K)
+
+All endpoints below sit behind the admin gate (`Authorization: Bearer <admin JWT>`).
+Writes marked **super** require `role=super_admin`. MSSQL-only tables
+(`admin_settings`, `commission_rules`, `payout_transactions`,
+`settlement_approvals`, `payment_reconciliation`, `admin_roles`,
+`notification_templates`) degrade to empty/404 reads on engines where they
+are absent � CI included.
+
+### Commission rules engine
+
+- `GET /api/admin/commission-rules?status&scope&vehicle_type&driver_id&page&limit`
+  � list rules (resolution order: driver > vehicle_type > platform, then
+  priority, then id).
+- `POST /api/admin/commission-rules` **super** � create
+  (`name`, `scope` platform|vehicle_type|driver, `commission_pct`,
+  `priority` default 100, `effective_from/to`, `notes`).
+- `GET /api/admin/commission-rules/resolve?driver_id&vehicle_type` � the
+  winning chain for a context (`commission_pct`, `source`, `rule`, `chain`).
+- `POST /api/admin/commission-rules/preview` � dry-run a candidate rule:
+  `before` (live chain) vs `after` (chain with candidate), `would_change`.
+- `GET /api/admin/commission-rules/:id` � one rule (int id).
+- `PATCH /api/admin/commission-rules/:id` **super** � partial update, merged
+  with the existing row (e.g. `{status:'inactive'}` toggles alone).
+- `DELETE /api/admin/commission-rules/:id` **super** � remove (audit snapshot kept).
+- `GET /api/admin/driver-commission-profiles?page&limit` � override rows.
+- `GET /api/admin/driver-commission-profiles/:id` � one driver's override
+  (`profile:null` = driver exists, no row). `:id` = driver UUID.
+- `PUT /api/admin/driver-commission-profiles/:id` **super** � set/clear:
+  `{commission_pct}` (null clears, falls through to rules); a real pct
+  REQUIRES `reason` (3+ chars).
+
+### Dashboard + payouts
+
+- `GET /api/admin/control-center/dashboard` � KPIs (requires permission
+  `ledger.read`): collections, outstanding, settlements, payouts by status,
+  pending approvals, current settings.
+- `POST /api/admin/control-center/payouts/calculate` � read-only calculator:
+  `{driver_id, amount_rs?, method?, reference_no?}` ? balance, evaluated
+  amount, outstanding validation, approval policy (threshold is
+  `settlement.auto_approve_threshold_paise`; 0 = always stage).
+- `POST /api/admin/control-center/payouts` **super** � initiate: under
+  threshold ? `201 {mode:'auto', payout}`; above or threshold 0 ?
+  `201 {mode:'approval', approval}` (staged). `409 exceeds_outstanding`.
+
+### Maker-checker approvals
+
+- `POST /api/admin/control-center/approvals` **super** � stage any entity:
+  `{entity_type: payout|payment_adjustment|commission_rule|commission_profile|admin_setting,
+  action, payload, amount_rs?, driver_id?}`.
+- `GET /api/admin/control-center/approvals?status&entity_type&driver_id&requested_by&page&limit`
+  � queue (admin).
+- `GET /api/admin/control-center/approvals/:id` � one request.
+- `POST /api/admin/control-center/approvals/:id/review` **super** �
+  `{decision:'approve'|'reject', review_note?}`; approve applies the payload
+  in the SAME transaction (failed apply = still pending). Reject needs a
+  3+ char note. `409 not_pending | self_review` (reviewer ? requester).
+- `POST /api/admin/control-center/approvals/:id/cancel` **super** �
+  requester withdraws (`403 not_requester`, `409 not_pending`).
+
+### Adjustments
+
+- `GET /api/admin/adjustments?payment_id&driver_id&page&limit` � journal
+  (admin, permission `adjustment.create` is write-only).
+- `POST /api/admin/adjustments` (permission `adjustment.create`) �
+  append-only correction `{payment_id, commission_delta_paise?,
+  earning_delta_paise?, reason}`. Above
+  `adjustment.require_approval_above_paise` (0 = never) ? staged approval
+  (`201 {mode:'approval'}`); otherwise applied in-tx
+  (`201 {mode:'auto', adjustment}`). `409 settlement_finalized` for payments
+  in PAID/DISPUTED weeks.
+
+### Reconciliation
+
+- `POST /api/admin/control-center/reconciliation` **super** � one tx:
+  `{source: manual|bank_statement|upi_statement|gateway_report,
+  period_start, period_end, rows:[{payment_id?, reference?, amount_rs}],
+  payment_method?, tolerance_paise?, notes?}` (rows 1-500). Expected =
+  payments ledger over the period, actual = uploaded rows; item statuses
+  matched / unmatched / missing_in_actual / missing_in_expected.
+- `GET /api/admin/control-center/reconciliation?status&source&page&limit` � run list.
+- `GET /api/admin/control-center/reconciliation/:id` � run + `item_counts`.
+- `GET /api/admin/control-center/reconciliation/:id/items?status&page&limit`.
+- `POST /api/admin/control-center/reconciliation/:id/close` **super** �
+  freeze (`409 run_closed`).
+- `POST /api/admin/control-center/reconciliation/:id/items/:itemId/resolve`
+  **super** � `{notes}` 3+ chars (`409` on frozen/already-resolved).
+
+### Settings center
+
+- `GET /api/admin/control-center/settings?category` � registry + overrides
+  (permission `settings.read`): key, value, type, category, overridden.
+- `GET /api/admin/control-center/settings/:key` � one (404 unknown key).
+- `GET /api/admin/control-center/settings/:key/history?limit` � append-only
+  old?new chain.
+- `PUT /api/admin/control-center/settings/:key` **super** � `{value}`
+  validated against the registry (typed, min/max/enum) then upsert + history
+  + audit in one tx. 400 codes: `unknown_setting`, `value_must_be_number`,
+  `value_below_min`, `value_above_max`, `value_not_allowed`,
+  `value_must_be_boolean`, `value_required`.
+
+### Roles & permissions (opt-in RBAC)
+
+Permissions (8): `adjustment.create`, `ledger.read`, `payout.initiate`,
+`reconciliation.manage`, `reports.read`, `settings.read`,
+`settlement.dispute`, `settlement.view`.
+
+- `GET /api/admin/control-center/permissions` � catalog.
+- `GET /api/admin/control-center/roles` / `/:id` � roles + permissions +
+  member ids (admin).
+- `POST /api/admin/control-center/roles` **super** � `{name}` snake_case
+  2-40, `description?`, `permissions[]` (400 `unknown_permission`,
+  409 `role_exists`).
+- `PUT /api/admin/control-center/roles/:id` **super** � replace
+  description and/or permission set (not a merge).
+- `DELETE /api/admin/control-center/roles/:id` **super** � custom only
+  (`409 system_role`).
+- `POST /api/admin/control-center/roles/:id/members` **super** �
+  `{admin_id}` grant (409 `already_member`).
+- `DELETE /api/admin/control-center/roles/:id/members/:adminId` **super** �
+  revoke.
+
+Enforcement model: tier admins with ZERO role memberships keep full legacy
+access; once granted any role, only their permission union passes
+`requirePermission` gates (dashboard?`ledger.read`, settings
+reads?`settings.read`, reports?`reports.read`, POST
+adjustments?`adjustment.create`). Writes stay `super_admin` regardless.
+
+### CSV reports (admin + permission `reports.read`)
+
+- `GET /api/admin/control-center/reports/payments.csv?from&to`
+- `GET /api/admin/control-center/reports/settlements.csv?from&to`
+- `GET /api/admin/control-center/reports/adjustments.csv?from&to`
+- `GET /api/admin/control-center/reports/driver-balances.csv`
+
+Day-inclusive UTC range, default trailing 30 days, CRLF + RFC-4180 escaping,
+max 10000 rows, `text/csv` attachment
+(`filename=<name>_<from>_<to>.csv`).
+
+### Notification templates
+
+- `GET /api/admin/control-center/notification-templates?key&channel&locale&active`
+  � list (unique on key+locale; ordered key, locale; empty when the MSSQL
+  table is absent).
+- `GET /api/admin/control-center/notification-templates/:key?locale` � one
+  (404 unknown).
+- `POST /api/admin/control-center/notification-templates/preview` � pure
+  render: `{title?, body, vars}` ? `{{var}}` substituted, unknown tokens
+  kept visible. No table access.
+- `PUT /api/admin/control-center/notification-templates/:key` **super** �
+  upsert `{channel? push|sms|whatsapp|email, title?, body, locale? en|hi,
+  is_active?}` on (key, locale); path key `^[a-z0-9][a-z0-9_.]{1,79}$`
+  (400 `invalid_template_key`); audit `template.update`.
+
+Seeded keys (db/mssql/013): `payout.completed`, `settlement.due` (en+hi),
+`payout.failed`, `adjustment.applied`.
+
+### Settlement reminders (Phase L)
+
+- `POST /api/admin/control-center/reminders/settlement/run` **super** —
+  dispatch `settlement.due` to every driver with an outstanding balance.
+  Body `{dry_run?}`; honours the `notifications.settlement_reminder_enabled`
+  master switch (skipped `setting_off`) and the template row (skipped
+  `no_template` / `template_disabled`). One row per driver per IST settlement
+  week (dedupe `created_at >= week start`), `type=settlement_due`,
+  `booking_id=null`, audit `reminder.run`. Cron-able:
+  `npm run reminders:settlement` (`-- --dry-run` to preview).
+  Migration 027 (PG) / 014 (MSSQL) relaxes `notifications.booking_id` and
+  extends the type CHECK.

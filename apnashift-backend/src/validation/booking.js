@@ -46,6 +46,47 @@ const bulkyField = z
   .boolean({ invalid_type_error: 'has_bulky_item must be true or false.' })
   .default(false);
 
+// Pricing engine v3 inputs (helpers + other disclosed charges). All optional
+// with zero/false defaults so existing web/Flutter clients are unaffected.
+const intField = (name, max) =>
+  z
+    .number({ invalid_type_error: `${name} must be a number.` })
+    .int(`${name} must be a whole number.`)
+    .min(0, `${name} must be at least 0.`)
+    .max(max, `${name} must be no more than ${max}.`)
+    .default(0);
+const flagField = (name) =>
+  z.boolean({ invalid_type_error: `${name} must be true or false.` }).default(false);
+
+export const pricingExtrasShape = {
+  helper_count: intField('helper_count', 10),
+  pickup_floor: intField('pickup_floor', 60),
+  drop_floor: intField('drop_floor', 60),
+  pickup_has_lift: flagField('pickup_has_lift'),
+  drop_has_lift: flagField('drop_has_lift'),
+  waiting_minutes: intField('waiting_minutes', 600),
+  needs_parking: flagField('needs_parking'),
+  toll_route: flagField('toll_route'),
+  special_handling: flagField('special_handling'),
+};
+
+// Parsed body -> engine args (helperCount + extras).
+export function pricingArgsFromBody(b) {
+  return {
+    helperCount: b.helper_count ?? 0,
+    extras: {
+      pickupFloor: b.pickup_floor ?? 0,
+      dropFloor: b.drop_floor ?? 0,
+      pickupHasLift: b.pickup_has_lift ?? false,
+      dropHasLift: b.drop_has_lift ?? false,
+      waitingMinutes: b.waiting_minutes ?? 0,
+      needsParking: b.needs_parking ?? false,
+      tollRoute: b.toll_route ?? false,
+      specialHandling: b.special_handling ?? false,
+    },
+  };
+}
+
 // For the public estimate endpoint (coords only, no address needed).
 export const estimateSchema = z.object({
   pickup: z.object({ lat: latField, lng: lngField }),
@@ -58,6 +99,7 @@ export const estimateSchema = z.object({
   goods_weight_kg: goodsWeightField,
   item_count: itemCountField,
   has_bulky_item: bulkyField,
+  ...pricingExtrasShape,
 });
 
 export const bookingCreateSchema = z.object({
@@ -71,10 +113,12 @@ export const bookingCreateSchema = z.object({
   goods_weight_kg: goodsWeightField,
   item_count: itemCountField,
   has_bulky_item: bulkyField,
-  // UPI default; cash bhi chalega. 'online' reserved (gateway nahi hai).
+  ...pricingExtrasShape,
+  // UPI default; cash bhi chalega. 'online' reserved (gateway nahi hai) —
+  // removed from enum so it can never be submitted (backend also rejects).
   payment_method: z
-    .enum(['cash', 'upi', 'online'], {
-      errorMap: () => ({ message: 'payment_method must be cash, upi, or online.' }),
+    .enum(['cash', 'upi'], {
+      errorMap: () => ({ message: 'payment_method must be cash or upi.' }),
     })
     .default('upi'),
   // Items to Shift mandatory: kam se kam ek item + quantity (e.g. "2x Bed, 1x Sofa").
@@ -104,6 +148,13 @@ export const driverStatusSchema = z.object({
   status: z.enum(['arrived', 'in_transit', 'delivered'], {
     errorMap: () => ({ message: 'status must be arrived, in_transit, or delivered.' }),
   }),
+  // Delivery verification code (customer sees it in-app during in_transit).
+  // Required when the booking has a live OTP; ignored for other statuses.
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'otp must be the 6-digit delivery code shown to the customer.')
+    .optional(),
 });
 
 // Customer cancellation reasons (fixed set — DB CHECK mirrors this list).

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app } from '../src/app.js';
 import { applyTestSchema, truncateAll, makeTestClient, hasTestDb } from './helpers/db.js';
+import { driverStatus } from './helpers/trip.js';
 import {
   queueNotification,
   unreadCount,
@@ -90,11 +91,8 @@ async function acceptBooking(driverToken, bookingId) {
   return res.body.booking;
 }
 
-async function advanceStatus(driverToken, bookingId, status) {
-  const res = await request(app)
-    .patch(`/api/driver/bookings/${bookingId}/status`)
-    .set('Authorization', `Bearer ${driverToken}`)
-    .send({ status });
+async function advanceStatus(driverToken, bookingId, status, userToken) {
+  const res = await driverStatus(driverToken, bookingId, status, userToken);
   expect(res.status).toBe(200);
   return res.body.booking;
 }
@@ -165,9 +163,9 @@ describeDb('notifications (DB)', () => {
       .patch(`/api/driver/bookings/${b.id}/accept`)
       .set('Authorization', `Bearer ${d1.token}`);
     expect(again.status).toBe(409);
-    await advanceStatus(d1.token, b.id, 'arrived');
-    await advanceStatus(d1.token, b.id, 'in_transit');
-    await advanceStatus(d1.token, b.id, 'delivered');
+    await advanceStatus(d1.token, b.id, 'arrived', user.token);
+    await advanceStatus(d1.token, b.id, 'in_transit', user.token);
+    await advanceStatus(d1.token, b.id, 'delivered', user.token);
     const types = (await notifList(user.token)).map((n) => n.type);
     expect(types).toEqual([
       'trip_completed',
@@ -232,7 +230,7 @@ describeDb('notifications (DB)', () => {
     const d1 = await makeDriver(nextPhone(), 'mini_truck');
     const b = await makeBooking(user.token);
     await acceptBooking(d1.token, b.id);
-    await advanceStatus(d1.token, b.id, 'arrived');
+    await advanceStatus(d1.token, b.id, 'arrived', user.token);
     const items = await notifList(user.token);
     expect(items).toHaveLength(3);
     // Pagination: limit=2 -> newest 2.

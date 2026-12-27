@@ -64,7 +64,9 @@ secret set nahi hota).
 
 Staging aur production me **alag-alag values**: `DATABASE_URL` (postgres plugin),
 `JWT_SECRET` (lambe random, dono env me different), `JWT_EXPIRES_IN=7d`,
-`GEOAPIFY_API_KEY`, `NODE_ENV=production`, `TRUST_PROXY=1`, `BCRYPT_ROUNDS=12`.
+`NODE_ENV=production`, `TRUST_PROXY=1`, `BCRYPT_ROUNDS=12`.
+Maps/geocode/routing keyless OpenStreetMap stack hai (Nominatim + OSRM +
+CARTO) — `GEOAPIFY_API_KEY` retired, Railway me se bhi hata do.
 `WHATSAPP_*` abhi khaali (mock/none default). `DATABASE_URL` kabhi GitHub
 Secret se app me inject nahi hota — Railway plugin khud deta hai; Secrets wale
 URLs sirf CI ke migrate/admin steps use karte hain.
@@ -138,8 +140,8 @@ $env:SMOKE_BASE_URL='http://localhost:3000'; $env:SMOKE_MODE='health'; node scri
   registration (`POST /api/notifications/device-tokens`) ke baad push ON;
   nahi to in-app row hi source of truth. **E2E push test credentials milne
   tak pending hai — tracking operational declare nahi kiya gaya.**
-- ETA: Geoapify `/route` proxy se real routing par hi; warna tracking page ka
-  purana "no ETA, real location only" copy rehta hai. Koi simulated GPS nahi.
+- ETA: OSRM `/route` proxy se (keyless) real routing par hi; warna tracking
+  page ka purana "no ETA, real location only" copy rehta hai. Koi simulated GPS nahi.
 
 ## Baaki manual steps (abhi automation ke bahar)
 

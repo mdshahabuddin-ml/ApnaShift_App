@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../auth/driver_session.dart';
 import '../settings/app_settings.dart';
 import '../widgets/app_scaffold.dart';
+import 'legal_screen.dart';
 
 /// Driver registration — driver-register.html 5-step wizard parity.
 /// Backend: POST /api/drivers/register (optional extended fields OK).
@@ -131,7 +132,9 @@ class _DriverRegisterScreenState extends State<DriverRegisterScreen> {
       }
     }
     if (s == 3) {
-      if (!_c1 || !_c2) return 'Tick both consents (terms + documents are correct).';
+      if (!_c1 || !_c2) {
+        return 'Tick both consents (Driver Terms + documents are correct).';
+      }
     }
     return null;
   }
@@ -374,7 +377,36 @@ class _DriverRegisterScreenState extends State<DriverRegisterScreen> {
                           child: const Text('Choose')),
                     ]),
                     CheckboxListTile(
-                        title: const Text('I accept the terms *'),
+                        title: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            const Text('I accept the '),
+                            GestureDetector(
+                              onTap: () => Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                      builder: (_) => LegalScreen(
+                                          settings: widget.settings,
+                                          page: LegalPage.driverTerms))),
+                              child: const Text('Driver Terms',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      decoration: TextDecoration.underline)),
+                            ),
+                            const Text(' and '),
+                            GestureDetector(
+                              onTap: () => Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                      builder: (_) => LegalScreen(
+                                          settings: widget.settings,
+                                          page: LegalPage.privacy))),
+                              child: const Text('Privacy Policy',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      decoration: TextDecoration.underline)),
+                            ),
+                            const Text(' *'),
+                          ],
+                        ),
                         value: _c1,
                         onChanged: (v) =>
                             setState(() => _c1 = v ?? false)),

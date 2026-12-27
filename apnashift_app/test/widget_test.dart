@@ -16,7 +16,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('ApnaShift'), findsWidgets);
     // Home hero + vehicle grid (public landing, not login form).
-    expect(find.textContaining('Move smarter'), findsOneWidget);
-    expect(find.textContaining('Book now'), findsWidgets);
+    expect(find.textContaining('Move Smarter'), findsOneWidget);
+    expect(find.textContaining('Book Now'), findsWidgets);
   });
 }
