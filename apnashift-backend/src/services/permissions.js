@@ -153,7 +153,7 @@ export async function createRole({ name, description = null, permissions = [], c
     await client.query('BEGIN');
     const r = await client.query(
       `INSERT INTO admin_roles (name, description, is_system, created_by)
-       VALUES ($1, $2, 0, $3)
+       VALUES ($1, $2, FALSE, $3)
        RETURNING *`,
       [name, description, createdBy],
     );

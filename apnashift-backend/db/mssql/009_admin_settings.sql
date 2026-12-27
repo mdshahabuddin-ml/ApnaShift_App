@@ -11,7 +11,7 @@ CREATE TABLE admin_settings (
   value_type NVARCHAR(20) NOT NULL DEFAULT 'string'
     CHECK (value_type IN ('string', 'number', 'boolean', 'json')),
   category NVARCHAR(40) NOT NULL DEFAULT 'general'
-    CHECK (category IN ('general', 'finance', 'settlement', 'commission', 'reconciliation', 'notifications', 'security')),
+    CHECK (category IN ('general', 'finance', 'settlement', 'commission', 'reconciliation', 'notifications', 'security', 'pricing')),
   description NVARCHAR(500) NULL,
   updated_by UNIQUEIDENTIFIER NULL REFERENCES admins (id) ON DELETE SET NULL,
   updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
