@@ -1,0 +1,25 @@
+{
+    "project_info": {
+        "project_number": "241419951203",
+        "project_id": "apnashift-c4327",
+        "storage_bucket": "apnashift-c4327.firebasestorage.app"
+    },
+    "client": [{
+        "client_info": {
+            "mobilesdk_app_id": "1:241419951203:android:2ac21bea7202d3197eec56",
+            "android_client_info": {
+                "package_name": "in.apnashift.apnashift"
+            }
+        },
+        "oauth_client": [],
+        "api_key": [{
+            "current_key": "AIzaSyDyBokMiDCbAEloW0WryvXYsmyA5aTjezY"
+        }],
+        "services": {
+            "appinvite_service": {
+                "other_platform_oauth_client": []
+            }
+        }
+    }],
+    "configuration_version": "1"
+}

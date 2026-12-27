@@ -1,0 +1,40 @@
+# ApnaShift backend in Docker -> local SQL Server Express on this laptop.
+#
+#   docker compose up -d --build      # build + start
+#   docker compose logs -f api        # logs
+#   docker compose down               # stop
+#
+# DB: the container connects to the HOST's SQL Server
+# (LAPTOP-0KTPRBS3\SQLEXPRESS01, static TCP 14330, SQL login) via
+# host.docker.internal. No database runs inside Docker, and Railway /
+# PostgreSQL are never used (DB_DRIVER is forced to mssql).
+#
+# Secrets: read at runtime from ./.env (gitignored, excluded from the image
+# by .dockerignore). Nothing secret is written in this file.
+# Override the DB per run without editing .env, e.g.:
+#   $env:MSSQL_DATABASE_DOCKER="<other-db>"; docker compose up -d
+services:
+  api:
+    build: .
+    image: apnashift-backend:local
+    container_name: apnashift-api
+    env_file: .env
+    environment:
+      DB_DRIVER: mssql
+      # "localhost" inside a container is the container itself -> use host.
+      MSSQL_SERVER: host.docker.internal
+      MSSQL_PORT: "14330"
+      MSSQL_INSTANCE: ""
+      MSSQL_DATABASE: ${MSSQL_DATABASE_DOCKER:-ApnaShiftDB}
+      PORT: "3000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${API_PORT:-3000}:3000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s

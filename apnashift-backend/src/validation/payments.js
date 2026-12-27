@@ -93,6 +93,13 @@ export const adjustmentCreateSchema = z.object({
   message: 'At least one delta must be non-zero.',
 });
 
+export const adjustmentListQuerySchema = z.object({
+  payment_id: z.string().uuid('payment_id must be a UUID.').optional(),
+  driver_id: z.string().uuid('driver_id must be a UUID.').optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
 export const ledgerQuerySchema = z.object({
   driver_id: z.string().uuid('driver_id must be a UUID.').optional(),
   status: z.enum(['owed', 'partial', 'settled']).optional(),

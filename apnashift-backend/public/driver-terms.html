@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<script src="callback-popup.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Driver Terms &amp; Conditions | ApnaShift</title>
+<meta name="description" content="ApnaShift Driver Terms — identity and vehicle verification, bookings, fare, goods handling, payment and commission, conduct, and termination.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Noto+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --navy:#14213d;
+    --yellow:#fcbf49;
+    --bg:#f4f6fa;
+    --border:#c9d0de;
+    --ink:#20242e;
+    --muted:#5b6070;
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--ink);
+    font-family:"Noto Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    line-height:1.8;
+  }
+  :focus-visible{
+    outline:3px solid var(--navy);
+    outline-offset:2px;
+    box-shadow:0 0 0 6px var(--yellow);
+    border-radius:8px;
+  }
+  main{
+    max-width:680px;
+    margin:0 auto;
+    padding:24px 18px 48px;
+  }
+  .doc{
+    background:#fff;
+    border:2px solid var(--navy);
+    border-radius:var(--radius);
+    padding:28px 24px;
+    box-shadow:6px 6px 0 var(--yellow);
+  }
+  h1{
+    font-family:"Baloo 2", "Comic Sans MS", system-ui, sans-serif;
+    color:var(--navy);
+    font-size:1.7rem;
+    line-height:1.25;
+    margin:0 0 4px;
+  }
+  .updated{
+    color:var(--muted);
+    font-size:.86rem;
+    margin:0 0 16px;
+    padding-bottom:12px;
+    border-bottom:1px solid var(--border);
+  }
+  .beta{
+    background:#fff3cf;
+    border:2px solid var(--navy);
+    border-radius:10px;
+    padding:10px 12px;
+    font-size:.9rem;
+    font-weight:600;
+    color:var(--navy);
+    margin:0 0 8px;
+  }
+  h2{
+    font-family:"Baloo 2", "Comic Sans MS", system-ui, sans-serif;
+    color:var(--navy);
+    font-size:1.2rem;
+    line-height:1.35;
+    margin:24px 0 8px;
+  }
+  p, li{
+    font-size:.96rem;
+  }
+  p{margin:0 0 12px}
+  ul{
+    margin:0 0 12px;
+    padding-left:22px;
+  }
+  li{margin-bottom:6px}
+  a{color:var(--navy);font-weight:600}
+.site-header{background:var(--navy);color:#fff;padding:12px 16px;position:sticky;top:0;z-index:50}
+.site-header-inner{max-width:1140px;margin:0 auto;display:flex;align-items:center;gap:14px}
+.site-brand{font-family:"Baloo 2","Comic Sans MS",system-ui,sans-serif;font-weight:800;font-size:1.3rem;line-height:1;color:#fff;text-decoration:none}
+.site-brand small{display:block;font-family:"Noto Sans",system-ui,sans-serif;font-weight:600;font-size:.64rem;letter-spacing:1.2px;text-transform:uppercase;color:var(--yellow)}
+.site-nav{display:flex;gap:10px;margin-left:12px;align-items:center;flex-wrap:wrap}
+.site-nav> a,.nav-drop summary{color:#fff;text-decoration:none;font-weight:800;font-size:1rem;padding:12px 18px;border-radius:12px;background:rgba(255,255,255,.07);border:2px solid var(--yellow);min-height:50px;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;box-shadow:0 2px 0 rgba(0,0,0,.25)}
+.site-nav> a:hover,.nav-drop summary:hover{background:var(--yellow);color:var(--navy);border-color:var(--navy)}
+.nav-drop{position:relative}
+.nav-drop summary{cursor:pointer;list-style:none}
+.nav-drop summary::-webkit-details-marker{display:none}
+.nav-drop summary:hover{background:var(--yellow);color:var(--navy);border-color:var(--navy)}
+.nav-drop[open] summary{background:var(--yellow);color:var(--navy);border-color:var(--navy)}
+.drop-menu{display:flex;flex-direction:column;gap:2px}
+@media(min-width:761px){.drop-menu{position:absolute;top:100%;left:0;background:var(--navy);border:1px solid #2a3d66;border-radius:8px;padding:6px;min-width:180px}.drop-menu a{white-space:nowrap}}
+#navMenuBtn{display:none;background:transparent;border:2px solid var(--yellow);border-radius:8px;color:var(--yellow);font:inherit;font-weight:800;padding:6px 12px;cursor:pointer}
+.site-footer{background:var(--navy);color:#dbe2f0;padding:22px 16px 30px}
+.site-foot-inner{max-width:960px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
+.site-foot-brand{font-family:"Baloo 2","Comic Sans MS",system-ui,sans-serif;font-weight:800;color:#fff;font-size:1.05rem}
+.site-foot-links{display:flex;gap:16px;flex-wrap:wrap}
+.site-foot-links a{color:var(--yellow);font-size:.86rem;font-weight:600;text-decoration:none}
+.site-foot-links a:hover{text-decoration:underline}
+@media (max-width:760px){#navMenuBtn{display:block;margin-left:auto}.site-nav{display:none;position:absolute;top:100%;left:0;right:0;background:var(--navy);flex-direction:column;align-items:stretch;padding:8px 16px 14px;margin:0;border-top:1px solid #2a3d66}.site-nav.open{display:flex}.site-header-inner{flex-wrap:wrap;position:relative}}
+</style>
+</head>
+<body>
+
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-brand" href="index.html" aria-label="ApnaShift home">ApnaShift<small>Shifting • Transport</small></a>
+    <nav class="site-nav" id="siteNav" aria-label="Main navigation">
+      <a href="index.html">Home</a>
+      <a href="booking.html">Book</a>
+      <a href="user-auth.html">Login</a>
+      <details class="nav-drop">
+        <summary>Driver</summary>
+        <div class="drop-menu">
+          <a href="driver-register.html">Join as Driver</a>
+          <a href="driver-login.html">Driver Login</a>
+        </div>
+      </details>
+      <a href="enterprise.html">Enterprise</a>
+      <a href="help.html">Help</a>
+    </nav>
+    <button id="navMenuBtn" aria-expanded="false" aria-controls="siteNav" aria-label="Open menu">☰</button>
+  </div>
+</header>
+
+<main>
+  <article class="doc">
+    <h1 data-i18n="pg_driver_terms_01">Driver Terms &amp; Conditions</h1>
+    <p class="updated" data-i18n="pg_driver_terms_02">Last updated: 21 October 2026</p>
+
+    <p class="beta" data-i18n="pg_driver_terms_03">Disclaimer: ApnaShift is currently in a testing/beta phase. These terms are kept simple and may change over time.</p>
+
+    <h2 data-i18n="pg_driver_terms_04">1. What these terms are</h2>
+    <ul>
+      <li data-i18n="pg_driver_terms_05">These Driver Terms apply to you once you register as a driver on ApnaShift, and they apply to every booking you accept.</li>
+      <li data-i18n="pg_driver_terms_06">By registering and by accepting a booking, you agree to these terms together with the general Terms and Conditions and the Privacy Policy.</li>
+      <li data-i18n="pg_driver_terms_07">They are written to reflect how the platform works today. The updated version published on this page is the one that applies.</li>
+    </ul>
+
+    <h2 data-i18n="pg_driver_terms_08">2. Driver identity verification</h2>
+    <ul>
+      <li data-i18n="pg_driver_terms_09">We collect your identity and driving details and an ApnaShift reviewer checks your application before any booking is offered to you.</li>
+      <li data-i18n="pg_driver_terms_10">You must be the person named on the documents you submit, and you must give us anything we reasonably ask for to verify you.</li>
+      <li data-i18n="pg_driver_terms_11">Approval is not permanent. An application can be pending, approved, or rejected, and an approved profile can be reviewed again at any time.</li>
+      <li data-i18n="pg_driver_terms_12">Verification does not move responsibility onto ApnaShift — you remain responsible for being licensed, fit, and lawful to drive.</li>
+    </ul>
+
+    <h2 data-i18n="pg_driver_terms_13">3. Vehicle verification</h2>
+    <ul>
+      <li data-i18n="pg_driver_terms_14">Before approval we check the vehicle details you submit: registration certificate (RC) number, vehicle category, insurance expiry, permits, pollution certificate, and fitness documents where they apply to your vehicle.</li>
+      <li data-i18n="pg_driver_terms_15">Only the vehicle on your approved profile may be used for a booking. Taking a different vehicle without updating your profile is a breach.</li>
+      <li data-i18n="pg_driver_terms_16">If the vehicle changes, or any document lapses, you must update it before you accept another booking.</li>
+    </ul>
+
+    <h2 data-i18n="pg_driver_terms_17">4. Document accuracy</h2>
+    <ul>
+      <li data-i18n="pg_driver_terms_18">Every document you submit must be genuine, your own, and currently valid. A forged, borrowed, altered, or expired document is a serious breach.</li>
+      <li data-i18n="pg_driver_terms_19">Report promptly: expiry of your licence, RC, insurance, permit, or fitness; any suspension, cancellation, or restriction on your licence; and any change of vehicle or ownership.</li>
+      <li data-i18n="pg_driver_terms_20">If a document looks false, expired, suspended, or altered, we may pause offers of new bookings to you while it is looked into.</li>
+    </ul>
+
+    <h2 data-i18n="pg_driver_terms_21">5. Booking acceptance</h2>
+    <ul>
+      <li data-i18n="pg_driver_terms_22">Accept only a booking you can complete safely and lawfully — the right vehicle for the load, enough time, and you are fit to drive.</li>
+      <li data-i18n="pg_driver_terms_23">Do not accept a booking you already know you cannot perform, including one with the wrong vehicle type, one too far away, or one that overlaps a trip you already accepted.</li>
+      <li data-i18n="pg_driver_terms_24">Once you accept, the customer is relying on you. Treat an accepted booking as a commitment, not a suggestion.</li>
+    </ul>
+
+    <h2 data-i18n="pg_driver_terms_25">6. Fare transparency</h2>
+    <ul>
+      <li data-i18n="pg_driver_terms_26">Charge the fare confirmed for that booking and follow the platform pricing rules shown to you.</li>
+      <li data-i18n="pg_driver_terms_27">The platform works out commission and your earning from that same confirmed fare, and shows you the commission rate, the commission amount, and what you earn before you accept.</li>
+      <li data-i18n="pg_driver_terms_28">Unauthorised extra charges are prohibited. You may not add a charge the customer has not agreed to, inflate waiting time or distance, or demand more than the agreed fare.</li>
+      <li data-i18n="pg_driver_terms_29">If the job genuinely grows — more items, an extra floor, extra distance — agree the extra amount with the customer before you start, so the price is clear to both sides.</li>
+      <li data-i18n="pg_driver_terms_30">Overcharging is treated as misconduct under section 14.</li>
+    </ul>
+
+    <h2 data-i18n="pg_driver_terms_31">7. Goods handling</h2>
+    <ul>
+      <li data-i18n="pg_driver_terms_32">Take reasonable care of the goods through loading, transport, unloading, and delivery — handle gently, stack safely, secure the load, and shield it from rain, dust, and shifting.</li>
+      <li data-i18n="pg_driver_terms_33">You are responsible for the goods while they are in your custody on the trip.</li>
+      <li data-i18n="pg_driver_terms_34">Never overload, drop, drag, or crush goods to save time. Speed never justifies rough handling.</li>
+      <li data-i18n="pg_driver_terms_35">If you believe the load is unsafe to carry, say so before loading rather than setting off with it.</li>
+    </ul>
+
+    <h2 data-i18n="pg_driver_terms_36">8. Packing and loading</h2>
+    <ul>
+      <li data-i18n="pg_driver_terms_37">Packing and packing materials are the customer's responsibility unless you agree otherwise. Your responsibility is loading, securing, and unloading safely.</li>
+      <li data-i18n="pg_driver_terms_38">Helpers are arranged and paid by the customer to help with lifting. You direct the loading; you are not expected to lift an unsafe single item on your own.</li>
+      <li data-i18n="pg_driver_terms_39">Loading equipment — trolley, ramp, ropes, enough hands — must be available for the job. If it is not, raise it with the customer before loading or decline the booking.</li>
+      <li data-i18n="pg_driver_terms_40">Never exceed the safe carrying capacity of your vehicle or the capacity recorded on your profile, even if the customer asks you to.</li>
+      <li data-i18n="pg_driver_terms_41">Refuse unsafe or prohibited items — those beyond safe manual handling, or the items listed as prohibited in the general Terms and Conditions.</li>
+    </ul>
+
+    <h2 data-i18n="pg_driver_terms_42">9. Pickup evidence</h2>
+    <ul>
+      <li data-i18n="pg_driver_terms_43">Confirm the inventory with the customer at pickup. The item count recorded at pickup is the reference count for delivery.</li>
+      <li data-i18n="pg_driver_terms_44">Where practical, note and photograph visible pre-existing damage before loading, and point out fragile or high-value items while the customer is present.</li>
+      <li data-i18n="pg_driver_terms_45">If what the customer described and what you can see do not match, say so before loading and record the difference.</li>
+    </ul>
+
+    <h2 data-i18n="pg_driver_terms_46">10. Delivery confirmation</h2>
+    <ul>
+      <li data-i18n="pg_driver_terms_47">Deliver to the address on the booking, count the items with the customer, and get any discrepancy recorded before you leave.</li>
+      <li data-i18n="pg_driver_terms_48">Mark a booking delivered only once the goods are actually unloaded at the drop. Never mark it delivered early to close a trip or to release payment.</li>
+      <li data-i18n="pg_driver_terms_49">The trip status must move in order: accepted, arrived, in transit, delivered. Recording delivery when nothing was delivered is fraud under section 14.</li>
+      <li data-i18n="pg_driver_terms_50">On a cash booking, confirm that you collected the cash only after the customer has actually paid you.</li>
+    </ul>
+
+    <h2 data-i18n="pg_driver_terms_51">11. Damage, loss and negligence</h2>
+    <ul>
+      <li data-i18n="pg_driver_terms_52">If a customer reports damage, loss, or a short delivery, the complaint is investigated. We take statements from both sides and look at the evidence — the pickup inventory, photos from either side, the condition at delivery, and how quickly it was reported.</li>
+      <li data-i18n="pg_driver_terms_53">Where the evidence shows goods were damaged or lost through a lack of reasonable care on your part, responsibility follows that evidence and applicable law.</li>
+      <li data-i18n="pg_driver_terms_54">ApnaShift does not provide insurance for goods. Any insurance for your vehicle or third-party liability is your own arrangement, and you must keep it valid.</li>
+      <li data-i18n="pg_driver_terms_55">Nothing here removes the customer's rights under law, and nothing here removes your rights under law.</li>
+    </ul>
+
+    <h2 data-i18n="pg_driver_terms_56">12. Payment and commission</h2>
+    <ul>
+      <li data-i18n="pg_driver_terms_57">The customer pays you directly, by cash or UPI to your UPI ID. ApnaShift never collects the fare and does not hold your money.</li>
+      <li data-i18n="pg_driver_terms_58">Platform commission: we charge a commission on each delivered trip — 15% by default, set by ApnaShift. The rate, the commission amount, and what you earn are shown to you on the trip, and the rate that applies is the one fixed when the booking was created.</li>
+      <li data-i18n="pg_driver_terms_59">Commission due: commission you owe builds up on your account. Once it passes the platform limit, you cannot accept new trips until it is settled.</li>
+      <li data-i18n="pg_driver_terms_60">Settlement schedule: commission is grouped into weekly periods running Monday to Sunday and settled by ApnaShift. A period is due, partially paid, paid, or disputed, and a week past its date with an outstanding balance shows as overdue.</li>
+      <li data-i18n="pg_driver_terms_61">Receipts: your ledger, commission due, weekly earnings, and settlement periods are available in the driver area, and each settlement carries a reference number you can keep.</li>
+      <li data-i18n="pg_driver_terms_62">Cash trips are recorded as collected once you confirm the customer paid you; UPI trips are recorded as collected at delivery.</li>
+      <li data-i18n="pg_driver_terms_63">Disputes about money: flag a dispute on the booking with your reason, or write to support. A flag records the dispute and does not change any figure by itself — amounts are corrected only through a reviewed adjustment.</li>
+    </ul>
+
+    <h2 data-i18n="pg_driver_terms_64">13. Customer conduct and privacy</h2>
+    <ul>
+      <li data-i18n="pg_driver_terms_65">Treat every customer with respect. Harassment, abuse, threats, discrimination, or unsafe conduct ends the trip and is a serious breach.</li>
+      <li data-i18n="pg_driver_terms_66">Customer details — name, phone number, addresses, inventory — are shared with you only so you can complete their booking.</li>
+      <li data-i18n="pg_driver_terms_67">Do not misuse them: no contacting a customer about anything unrelated to their booking, no saving or sharing their number, and no disclosing their personal data or the contents of their load to anyone else.</li>
+      <li data-i18n="pg_driver_terms_68">Never ask a customer for their OTP, password, card details, or payment credentials.</li>
+    </ul>
+
+    <h2 data-i18n="pg_driver_terms_69">14. Cancellations and misconduct</h2>
+    <ul>
+      <li data-i18n="pg_driver_terms_70">No-show: if you do not reach the pickup within the agreed window and cannot be reached, the customer may cancel without charge and the booking counts against you.</li>
+      <li data-i18n="pg_driver_terms_71">Unjustified cancellation: repeatedly cancelling an accepted booking without a good reason — breakdown, emergency, illness — counts against you. Tell us the reason as soon as you can.</li>
+      <li data-i18n="pg_driver_terms_72">Serious misconduct includes fraud, fake delivery records, forged documents, overcharging, unsafe conduct, tampering with trip status, and taking a booking off-platform to avoid commission.</li>
+      <li data-i18n="pg_driver_terms_73">We investigate complaints first — hearing you and the customer and looking at the evidence — before acting.</li>
+      <li data-i18n="pg_driver_terms_74">Action is proportionate to the issue: a warning, a flag for review, a pause on new bookings, rejection of an application, or removal of platform access in serious cases.</li>
+    </ul>
+
+    <h2 data-i18n="pg_driver_terms_75">15. Disputes and termination</h2>
+    <ul>
+      <li data-i18n="pg_driver_terms_76">Support channel — write to support@apnashift.in or raise the dispute on the booking itself. We will hear both sides.</li>
+      <li data-i18n="pg_driver_terms_77">Appeal — if you disagree with a decision, including a rejection or a pause on your account, reply with escalation in the subject line and a senior member of the team will review it again.</li>
+      <li data-i18n="pg_driver_terms_78">Suspension stops new bookings while keeping your account and history. Termination ends your access to the platform for serious or repeated breaches.</li>
+      <li data-i18n="pg_driver_terms_79">Ending access does not erase the record. Your delivered trips and any commission balance stay in your ledger, and settlement continues as described in section 12.</li>
+      <li data-i18n="pg_driver_terms_80">Legal rights — nothing here limits rights you have under applicable Indian law. Unresolved matters follow the laws of Indore (Madhya Pradesh), and the courts at Indore have jurisdiction.</li>
+    </ul>
+  </article>
+
+<footer class="site-footer">
+  <div class="site-foot-inner">
+    <div class="site-foot-brand">ApnaShift</div>
+    <div class="site-foot-links">
+      <a href="index.html" data-i18n="pg_driver_terms_81">Home</a>
+      <a href="help.html" data-i18n="pg_driver_terms_82">Help</a>
+      <a href="privacy.html" data-i18n="pg_driver_terms_83">Privacy Policy</a>
+      <a href="terms.html" data-i18n="pg_driver_terms_84">Terms &amp; Conditions</a>
+      <a href="mailto:support@apnashift.in?subject=ApnaShift%20Support%20Request">support@apnashift.in</a>
+    </div>
+  </div>
+</footer>
+</main>
+
+<script>
+(function(){
+"use strict";
+var navMenuBtn=document.getElementById("navMenuBtn"),siteNav=document.getElementById("siteNav");
+if(navMenuBtn&&siteNav){navMenuBtn.addEventListener("click",function(){var open=siteNav.classList.toggle("open");navMenuBtn.setAttribute("aria-expanded",open?"true":"false");navMenuBtn.setAttribute("aria-label",open?"Close menu":"Open menu");});siteNav.addEventListener("click",function(ev){if(ev.target.tagName==="A"&&siteNav.classList.contains("open")){siteNav.classList.remove("open");navMenuBtn.setAttribute("aria-expanded","false");}});}
+})();
+</script>
+<script>window.PAGE_I18N={en:{"page_title":"Driver Terms & Conditions | ApnaShift","meta_desc":"ApnaShift Driver Terms — identity and vehicle verification, bookings, fare, goods handling, payment and commission, conduct, and termination.","pg_driver_terms_01":"Driver Terms & Conditions","pg_driver_terms_02":"Last updated: 21 October 2026","pg_driver_terms_03":"Disclaimer: ApnaShift is currently in a testing/beta phase. These terms are kept simple and may change over time.","pg_driver_terms_04":"1. What these terms are","pg_driver_terms_05":"These Driver Terms apply to you once you register as a driver on ApnaShift, and they apply to every booking you accept.","pg_driver_terms_06":"By registering and by accepting a booking, you agree to these terms together with the general Terms and Conditions and the Privacy Policy.","pg_driver_terms_07":"They are written to reflect how the platform works today. The updated version published on this page is the one that applies.","pg_driver_terms_08":"2. Driver identity verification","pg_driver_terms_09":"We collect your identity and driving details and an ApnaShift reviewer checks your application before any booking is offered to you.","pg_driver_terms_10":"You must be the person named on the documents you submit, and you must give us anything we reasonably ask for to verify you.","pg_driver_terms_11":"Approval is not permanent. An application can be pending, approved, or rejected, and an approved profile can be reviewed again at any time.","pg_driver_terms_12":"Verification does not move responsibility onto ApnaShift — you remain responsible for being licensed, fit, and lawful to drive.","pg_driver_terms_13":"3. Vehicle verification","pg_driver_terms_14":"Before approval we check the vehicle details you submit: registration certificate (RC) number, vehicle category, insurance expiry, permits, pollution certificate, and fitness documents where they apply to your vehicle.","pg_driver_terms_15":"Only the vehicle on your approved profile may be used for a booking. Taking a different vehicle without updating your profile is a breach.","pg_driver_terms_16":"If the vehicle changes, or any document lapses, you must update it before you accept another booking.","pg_driver_terms_17":"4. Document accuracy","pg_driver_terms_18":"Every document you submit must be genuine, your own, and currently valid. A forged, borrowed, altered, or expired document is a serious breach.","pg_driver_terms_19":"Report promptly: expiry of your licence, RC, insurance, permit, or fitness; any suspension, cancellation, or restriction on your licence; and any change of vehicle or ownership.","pg_driver_terms_20":"If a document looks false, expired, suspended, or altered, we may pause offers of new bookings to you while it is looked into.","pg_driver_terms_21":"5. Booking acceptance","pg_driver_terms_22":"Accept only a booking you can complete safely and lawfully — the right vehicle for the load, enough time, and you are fit to drive.","pg_driver_terms_23":"Do not accept a booking you already know you cannot perform, including one with the wrong vehicle type, one too far away, or one that overlaps a trip you already accepted.","pg_driver_terms_24":"Once you accept, the customer is relying on you. Treat an accepted booking as a commitment, not a suggestion.","pg_driver_terms_25":"6. Fare transparency","pg_driver_terms_26":"Charge the fare confirmed for that booking and follow the platform pricing rules shown to you.","pg_driver_terms_27":"The platform works out commission and your earning from that same confirmed fare, and shows you the commission rate, the commission amount, and what you earn before you accept.","pg_driver_terms_28":"Unauthorised extra charges are prohibited. You may not add a charge the customer has not agreed to, inflate waiting time or distance, or demand more than the agreed fare.","pg_driver_terms_29":"If the job genuinely grows — more items, an extra floor, extra distance — agree the extra amount with the customer before you start, so the price is clear to both sides.","pg_driver_terms_30":"Overcharging is treated as misconduct under section 14.","pg_driver_terms_31":"7. Goods handling","pg_driver_terms_32":"Take reasonable care of the goods through loading, transport, unloading, and delivery — handle gently, stack safely, secure the load, and shield it from rain, dust, and shifting.","pg_driver_terms_33":"You are responsible for the goods while they are in your custody on the trip.","pg_driver_terms_34":"Never overload, drop, drag, or crush goods to save time. Speed never justifies rough handling.","pg_driver_terms_35":"If you believe the load is unsafe to carry, say so before loading rather than setting off with it.","pg_driver_terms_36":"8. Packing and loading","pg_driver_terms_37":"Packing and packing materials are the customer's responsibility unless you agree otherwise. Your responsibility is loading, securing, and unloading safely.","pg_driver_terms_38":"Helpers are arranged and paid by the customer to help with lifting. You direct the loading; you are not expected to lift an unsafe single item on your own.","pg_driver_terms_39":"Loading equipment — trolley, ramp, ropes, enough hands — must be available for the job. If it is not, raise it with the customer before loading or decline the booking.","pg_driver_terms_40":"Never exceed the safe carrying capacity of your vehicle or the capacity recorded on your profile, even if the customer asks you to.","pg_driver_terms_41":"Refuse unsafe or prohibited items — those beyond safe manual handling, or the items listed as prohibited in the general Terms and Conditions.","pg_driver_terms_42":"9. Pickup evidence","pg_driver_terms_43":"Confirm the inventory with the customer at pickup. The item count recorded at pickup is the reference count for delivery.","pg_driver_terms_44":"Where practical, note and photograph visible pre-existing damage before loading, and point out fragile or high-value items while the customer is present.","pg_driver_terms_45":"If what the customer described and what you can see do not match, say so before loading and record the difference.","pg_driver_terms_46":"10. Delivery confirmation","pg_driver_terms_47":"Deliver to the address on the booking, count the items with the customer, and get any discrepancy recorded before you leave.","pg_driver_terms_48":"Mark a booking delivered only once the goods are actually unloaded at the drop. Never mark it delivered early to close a trip or to release payment.","pg_driver_terms_49":"The trip status must move in order: accepted, arrived, in transit, delivered. Recording delivery when nothing was delivered is fraud under section 14.","pg_driver_terms_50":"On a cash booking, confirm that you collected the cash only after the customer has actually paid you.","pg_driver_terms_51":"11. Damage, loss and negligence","pg_driver_terms_52":"If a customer reports damage, loss, or a short delivery, the complaint is investigated. We take statements from both sides and look at the evidence — the pickup inventory, photos from either side, the condition at delivery, and how quickly it was reported.","pg_driver_terms_53":"Where the evidence shows goods were damaged or lost through a lack of reasonable care on your part, responsibility follows that evidence and applicable law.","pg_driver_terms_54":"ApnaShift does not provide insurance for goods. Any insurance for your vehicle or third-party liability is your own arrangement, and you must keep it valid.","pg_driver_terms_55":"Nothing here removes the customer's rights under law, and nothing here removes your rights under law.","pg_driver_terms_56":"12. Payment and commission","pg_driver_terms_57":"The customer pays you directly, by cash or UPI to your UPI ID. ApnaShift never collects the fare and does not hold your money.","pg_driver_terms_58":"Platform commission: we charge a commission on each delivered trip — 15% by default, set by ApnaShift. The rate, the commission amount, and what you earn are shown to you on the trip, and the rate that applies is the one fixed when the booking was created.","pg_driver_terms_59":"Commission due: commission you owe builds up on your account. Once it passes the platform limit, you cannot accept new trips until it is settled.","pg_driver_terms_60":"Settlement schedule: commission is grouped into weekly periods running Monday to Sunday and settled by ApnaShift. A period is due, partially paid, paid, or disputed, and a week past its date with an outstanding balance shows as overdue.","pg_driver_terms_61":"Receipts: your ledger, commission due, weekly earnings, and settlement periods are available in the driver area, and each settlement carries a reference number you can keep.","pg_driver_terms_62":"Cash trips are recorded as collected once you confirm the customer paid you; UPI trips are recorded as collected at delivery.","pg_driver_terms_63":"Disputes about money: flag a dispute on the booking with your reason, or write to support. A flag records the dispute and does not change any figure by itself — amounts are corrected only through a reviewed adjustment.","pg_driver_terms_64":"13. Customer conduct and privacy","pg_driver_terms_65":"Treat every customer with respect. Harassment, abuse, threats, discrimination, or unsafe conduct ends the trip and is a serious breach.","pg_driver_terms_66":"Customer details — name, phone number, addresses, inventory — are shared with you only so you can complete their booking.","pg_driver_terms_67":"Do not misuse them: no contacting a customer about anything unrelated to their booking, no saving or sharing their number, and no disclosing their personal data or the contents of their load to anyone else.","pg_driver_terms_68":"Never ask a customer for their OTP, password, card details, or payment credentials.","pg_driver_terms_69":"14. Cancellations and misconduct","pg_driver_terms_70":"No-show: if you do not reach the pickup within the agreed window and cannot be reached, the customer may cancel without charge and the booking counts against you.","pg_driver_terms_71":"Unjustified cancellation: repeatedly cancelling an accepted booking without a good reason — breakdown, emergency, illness — counts against you. Tell us the reason as soon as you can.","pg_driver_terms_72":"Serious misconduct includes fraud, fake delivery records, forged documents, overcharging, unsafe conduct, tampering with trip status, and taking a booking off-platform to avoid commission.","pg_driver_terms_73":"We investigate complaints first — hearing you and the customer and looking at the evidence — before acting.","pg_driver_terms_74":"Action is proportionate to the issue: a warning, a flag for review, a pause on new bookings, rejection of an application, or removal of platform access in serious cases.","pg_driver_terms_75":"15. Disputes and termination","pg_driver_terms_76":"Support channel — write to support@apnashift.in or raise the dispute on the booking itself. We will hear both sides.","pg_driver_terms_77":"Appeal — if you disagree with a decision, including a rejection or a pause on your account, reply with escalation in the subject line and a senior member of the team will review it again.","pg_driver_terms_78":"Suspension stops new bookings while keeping your account and history. Termination ends your access to the platform for serious or repeated breaches.","pg_driver_terms_79":"Ending access does not erase the record. Your delivered trips and any commission balance stay in your ledger, and settlement continues as described in section 12.","pg_driver_terms_80":"Legal rights — nothing here limits rights you have under applicable Indian law. Unresolved matters follow the laws of Indore (Madhya Pradesh), and the courts at Indore have jurisdiction.","pg_driver_terms_81":"Home","pg_driver_terms_82":"Help","pg_driver_terms_83":"Privacy Policy","pg_driver_terms_84":"Terms & Conditions"}};</script>
+<script src="lang.js"></script>
+</body>
+</html>

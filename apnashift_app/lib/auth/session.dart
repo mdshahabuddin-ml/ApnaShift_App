@@ -30,8 +30,13 @@ class Session extends ChangeNotifier {
         api.setToken(t);
         try {
           user = await auth.me();
-        } catch (_) {
-          await logout(silent: true);
+        } on ApiException catch (e) {
+          // Only a definitively dead token ends the session. Network
+          // blips/timeouts keep the stored token so the next launch can
+          // restore it (was: any error deleted the token permanently).
+          if (isAuthError(e)) {
+            await logout(silent: true);
+          }
         }
       }
     } catch (_) {
@@ -102,7 +107,14 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> logout({bool silent = false}) async {
-    PushTokens.unregister(api);
+    // Unregister the device token WHILE the auth header is still attached,
+    // bounded so a dead network can't hang the logout. (Was: fired
+    // unawaited then cleared the token synchronously -> DELETE always 401.)
+    try {
+      await PushTokens.unregister(api).timeout(const Duration(seconds: 3));
+    } catch (_) {
+      // best-effort
+    }
     api.setToken(null);
     await _store.delete();
     user = null;

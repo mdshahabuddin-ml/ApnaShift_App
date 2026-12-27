@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<script src="api-config.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>System Monitoring | ApnaShift Admin</title>
+<meta name="description" content="ApnaShift admin — error catalog, activity log and system alerts.">
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Noto+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --navy:#14213d; --yellow:#fcbf49; --bg:#f4f6fa; --border:#c9d0de;
+    --ink:#20242e; --muted:#5b6070; --red:#c0392b; --green:#1a7a3a;
+    --amber:#b7791f; --blue:#2b5aa8; --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:15px;line-height:1.45}
+  a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--navy);outline-offset:2px}
+  .site-header{background:var(--navy);color:#fff;padding:12px 16px;position:sticky;top:0;z-index:50}
+  .site-header-inner{max-width:1200px;margin:0 auto;display:flex;align-items:center;gap:14px}
+  .site-brand{font-family:"Baloo 2",system-ui,sans-serif;font-weight:800;font-size:1.3rem;line-height:1;color:#fff;text-decoration:none}
+  .site-brand small{display:block;font-family:"Noto Sans",system-ui,sans-serif;font-weight:600;font-size:.64rem;letter-spacing:1.2px;text-transform:uppercase;color:var(--yellow)}
+  .spacer{flex:1}
+  .live{font-size:.8rem;font-weight:700;color:#dbe2f0;display:flex;align-items:center;gap:6px}
+  .live i{width:9px;height:9px;border-radius:50%;background:#7a8599;display:inline-block}
+  .live.on i{background:#3ddc84}
+  .logout-btn{background:transparent;border:2px solid var(--yellow);border-radius:8px;color:var(--yellow);font:inherit;font-weight:800;padding:6px 12px;cursor:pointer}
+  main{max-width:1200px;margin:0 auto;padding:18px 16px 40px}
+  .card{background:#fff;border:2px solid var(--navy);border-radius:var(--radius);padding:18px;box-shadow:6px 6px 0 var(--yellow);margin-bottom:16px}
+  h1,h2{font-family:"Baloo 2",system-ui,sans-serif;color:var(--navy);margin:0 0 4px}
+  h1{font-size:1.5rem} h2{font-size:1.2rem}
+  .sub{margin:0 0 10px;color:var(--muted);font-size:.9rem}
+  .alert{display:none;border-radius:10px;padding:11px 12px;font-size:.9rem;font-weight:600;margin:0 0 14px}
+  .alert.show{display:block}
+  .alert.err{background:#fdecea;color:#7a1f14;border:2px solid var(--red)}
+  .alert.ok{background:#e6f6ea;color:#0d5c26;border:2px solid var(--green)}
+  .stat-grid{display:grid;gap:12px;grid-template-columns:repeat(2,1fr)}
+  @media(min-width:760px){.stat-grid{grid-template-columns:repeat(4,1fr)}}
+  .stat{background:#fffdf4;border:2px solid var(--navy);border-radius:12px;padding:12px 14px}
+  .stat .num{font-family:"Baloo 2",system-ui,sans-serif;font-weight:800;font-size:1.6rem;color:var(--navy);line-height:1.1}
+  .stat .lbl{font-size:.82rem;color:var(--muted);font-weight:600}
+  .stat.crit .num{color:var(--red)}
+  .type-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .type-chip{border:2px solid var(--navy);border-radius:99px;padding:4px 12px;font-weight:700;font-size:.85rem;background:#fff;cursor:pointer;color:var(--navy)}
+  .type-chip b{margin-left:4px}
+  .type-chip.hot{background:#fdecea;border-color:var(--red);color:#7a1f14}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+  .tab{font-family:"Baloo 2",system-ui,sans-serif;font-weight:800;font-size:.95rem;padding:8px 16px;border-radius:10px;border:2px solid var(--navy);background:#fff;color:var(--navy);cursor:pointer}
+  .tab[aria-selected="true"]{background:var(--navy);color:var(--yellow)}
+  .controls{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px}
+  .field{display:flex;flex-direction:column;gap:4px;min-width:130px;flex:1}
+  .field label{font-weight:600;font-size:.82rem;color:var(--navy)}
+  select,input{font:inherit;color:var(--ink);background:#fff;border:2px solid var(--border);border-radius:8px;padding:7px 9px;width:100%}
+  .btn{font-family:"Baloo 2",system-ui,sans-serif;font-weight:800;font-size:.88rem;padding:8px 14px;border-radius:10px;border:2px solid var(--navy);background:var(--yellow);color:var(--navy);cursor:pointer;white-space:nowrap}
+  .btn.sm{font-size:.78rem;padding:4px 9px;border-radius:8px}
+  .btn.ghost{background:#fff}
+  .btn:disabled{opacity:.55;cursor:not-allowed}
+  .table-wrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:.86rem;margin-top:6px}
+  th,td{border:1px solid var(--border);padding:7px 8px;text-align:left;vertical-align:top}
+  th{background:#f7f3e8;color:var(--navy);white-space:nowrap}
+  td.msg{max-width:360px;word-break:break-word}
+  td.mono,.mono{font-family:ui-monospace,Consolas,monospace;font-size:.8rem}
+  .badge{display:inline-block;border-radius:99px;padding:1px 9px;font-size:.75rem;font-weight:800;text-transform:uppercase;letter-spacing:.3px;border:2px solid}
+  .sev-critical{background:#fdecea;color:#7a1f14;border-color:var(--red)}
+  .sev-error{background:#fff1e6;color:#8a3b00;border-color:#d9822b}
+  .sev-warning{background:#fff8e1;color:#7a5a00;border-color:var(--amber)}
+  .sev-info{background:#eaf1fb;color:#1d3f75;border-color:var(--blue)}
+  .st-open{background:#fdecea;color:#7a1f14;border-color:var(--red)}
+  .st-acknowledged{background:#fff8e1;color:#7a5a00;border-color:var(--amber)}
+  .st-resolved,.st-ignored{background:#e6f6ea;color:#0d5c26;border-color:var(--green)}
+  .empty{color:var(--muted);font-style:italic;padding:12px 0}
+  .pager{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:.85rem;color:var(--muted)}
+  .actions{display:flex;gap:4px;flex-wrap:wrap}
+  .toast{position:fixed;right:16px;bottom:16px;z-index:100;max-width:340px;background:var(--navy);color:#fff;border-left:6px solid var(--red);border-radius:10px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.25);display:none;font-size:.9rem}
+  .toast.show{display:block}
+  .toast b{color:var(--yellow)}
+  [hidden]{display:none !important}
+  .back{margin-top:6px} .back a{color:var(--navy);font-weight:700}
+</style>
+</head>
+<body>
+
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-brand" href="admin-home.html" aria-label="ApnaShift admin home">ApnaShift<small>Admin Panel</small></a>
+    <div class="spacer"></div>
+    <span class="live" id="liveState" title="Live alert feed"><i></i><span>Live: off</span></span>
+    <button class="logout-btn" id="logoutBtn" type="button">Logout</button>
+  </div>
+</header>
+
+<main>
+  <div class="alert" id="pageAlert" role="alert" aria-live="assertive"></div>
+
+  <section class="card" aria-labelledby="pageTitle">
+    <h1 id="pageTitle">System Monitoring</h1>
+    <p class="sub">Errors, admin/user activity and alerts. New alerts appear live; refreshes every 60s.</p>
+    <div class="stat-grid">
+      <div class="stat" id="statOpenErrors"><div class="num">–</div><div class="lbl">Open errors</div></div>
+      <div class="stat"><div class="num" id="statErrors24">–</div><div class="lbl">Errors seen (24h)</div></div>
+      <div class="stat crit"><div class="num" id="statCritical">–</div><div class="lbl">Open critical alerts</div></div>
+      <div class="stat"><div class="num" id="statActivity">–</div><div class="lbl">Activity events (24h)</div></div>
+    </div>
+    <div class="type-row" id="typeRow" aria-label="Open alerts by type"></div>
+  </section>
+
+  <section class="card">
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="true" data-tab="alerts" id="tabAlerts">Alerts</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="errors" id="tabErrors">Error catalog</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="activity" id="tabActivity">Activity log</button>
+    </div>
+
+    <!-- Alerts -->
+    <div id="panel-alerts" role="tabpanel" aria-labelledby="tabAlerts">
+      <div class="controls">
+        <div class="field"><label for="aType">Type</label>
+          <select id="aType"><option value="">All types</option><option value="server">Server</option><option value="database">Database</option><option value="booking">Booking</option><option value="payment">Payment</option><option value="security">Security</option></select></div>
+        <div class="field"><label for="aStatus">Status</label>
+          <select id="aStatus"><option value="">All</option><option value="open" selected>Open</option><option value="acknowledged">Acknowledged</option><option value="resolved">Resolved</option></select></div>
+        <div class="field"><label for="aSev">Severity</label>
+          <select id="aSev"><option value="">All</option><option value="critical">Critical</option><option value="warning">Warning</option><option value="info">Info</option></select></div>
+        <button class="btn" id="aLoad" type="button">Apply</button>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Severity</th><th>Type</th><th>Alert</th><th>Count</th><th>Last seen</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody id="aBody"></tbody>
+      </table></div>
+      <div class="pager" id="aPager"></div>
+    </div>
+
+    <!-- Error catalog -->
+    <div id="panel-errors" role="tabpanel" aria-labelledby="tabErrors" hidden>
+      <div class="controls">
+        <div class="field"><label for="eQ">Search</label><input id="eQ" type="search" placeholder="code, message or route"></div>
+        <div class="field"><label for="eStatus">Status</label>
+          <select id="eStatus"><option value="">All</option><option value="open">Open</option><option value="acknowledged">Acknowledged</option><option value="resolved">Resolved</option><option value="ignored">Ignored</option></select></div>
+        <div class="field"><label for="eSev">Severity</label>
+          <select id="eSev"><option value="">All</option><option value="critical">Critical</option><option value="error">Error</option><option value="warning">Warning</option><option value="info">Info</option></select></div>
+        <div class="field"><label for="eCat">Category</label>
+          <select id="eCat"><option value="">All</option><option value="server">Server</option><option value="database">Database</option><option value="booking">Booking</option><option value="payment">Payment</option><option value="security">Security</option><option value="validation">Validation</option><option value="client">Client</option></select></div>
+        <button class="btn" id="eLoad" type="button">Apply</button>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Code</th><th>Message</th><th>Severity</th><th>Count</th><th>Last seen</th><th>Route</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody id="eBody"></tbody>
+      </table></div>
+      <div class="pager" id="ePager"></div>
+    </div>
+
+    <!-- Activity -->
+    <div id="panel-activity" role="tabpanel" aria-labelledby="tabActivity" hidden>
+      <div class="controls">
+        <div class="field"><label for="lQ">Search</label><input id="lQ" type="search" placeholder="action, entity, route, user id, IP"></div>
+        <div class="field"><label for="lActor">User type</label>
+          <select id="lActor"><option value="">All</option><option value="user">Customer</option><option value="driver">Driver</option><option value="admin">Admin</option><option value="anonymous">Anonymous</option><option value="system">System</option></select></div>
+        <div class="field"><label for="lMethod">Method</label>
+          <select id="lMethod"><option value="">All</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select></div>
+        <div class="field"><label for="lFrom">From</label><input id="lFrom" type="date"></div>
+        <div class="field"><label for="lTo">To</label><input id="lTo" type="date"></div>
+        <button class="btn" id="lLoad" type="button">Search</button>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Entity</th><th>IP</th><th>Result</th></tr></thead>
+        <tbody id="lBody"></tbody>
+      </table></div>
+      <div class="pager" id="lPager"></div>
+    </div>
+  </section>
+
+  <p class="back"><a href="admin-home.html">← Admin Home</a></p>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  "use strict";
+  var API = window.API_BASE_URL;
+  var TOKEN_KEY = "apnashift_admin_token";
+  function token(){ try { return localStorage.getItem(TOKEN_KEY); } catch(e){ return null; } }
+  if(!token()){ window.location.href = "admin-login.html"; return; }
+  function authHeaders(){ return { "Authorization": "Bearer " + token(), "Content-Type": "application/json" }; }
+
+  var $ = function(id){ return document.getElementById(id); };
+  var LIMIT = 25;
+  var state = { alerts: 1, errors: 1, activity: 1 };
+
+  // Every server value goes through esc() before reaching innerHTML.
+  function esc(v){
+    return String(v === null || v === undefined ? "" : v)
+      .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+      .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+  }
+  function when(iso){
+    if(!iso) return "–";
+    var d = new Date(iso);
+    return isNaN(d) ? esc(iso) : esc(d.toLocaleString());
+  }
+  function badge(kind, val){ return '<span class="badge ' + kind + '-' + esc(val) + '">' + esc(val) + '</span>'; }
+  function showAlert(type, msg){
+    var b = $("pageAlert");
+    if(!msg){ b.className = "alert"; b.textContent = ""; return; }
+    b.className = "alert show " + (type === "err" ? "err" : "ok");
+    b.textContent = msg;
+  }
+
+  function api(method, path, body){
+    return fetch(API + path, { method: method, headers: authHeaders(), body: body ? JSON.stringify(body) : undefined })
+      .then(function(res){
+        if(res.status === 401){ try { localStorage.removeItem(TOKEN_KEY); } catch(e){} window.location.href = "admin-login.html"; throw new Error("unauthorized"); }
+        return res.json().catch(function(){ return {}; }).then(function(j){
+          if(res.status === 403) throw new Error("Admins only — your account cannot open monitoring.");
+          if(!res.ok || j.ok === false) throw new Error((j && j.error) || ("HTTP " + res.status));
+          return j;
+        });
+      });
+  }
+  function qs(obj){
+    var p = [];
+    Object.keys(obj).forEach(function(k){ if(obj[k] !== "" && obj[k] !== null && obj[k] !== undefined) p.push(encodeURIComponent(k) + "=" + encodeURIComponent(obj[k])); });
+    return p.length ? "?" + p.join("&") : "";
+  }
+  function pager(el, key, total, page, reload){
+    var pages = Math.max(1, Math.ceil(total / LIMIT));
+    el.innerHTML = '<button class="btn sm ghost" type="button" ' + (page <= 1 ? "disabled" : "") + ' data-p="prev">‹ Prev</button>' +
+      '<span>Page ' + page + ' of ' + pages + ' · ' + total + ' total</span>' +
+      '<button class="btn sm ghost" type="button" ' + (page >= pages ? "disabled" : "") + ' data-p="next">Next ›</button>';
+    el.onclick = function(e){
+      var p = e.target.getAttribute("data-p");
+      if(!p) return;
+      state[key] += p === "next" ? 1 : -1;
+      reload();
+    };
+  }
+
+  // ---------------------------------------------------------- summary
+  var TYPES = ["server","database","booking","payment","security"];
+  function loadSummary(){
+    return api("GET", "/api/admin/monitoring/summary").then(function(s){
+      $("statOpenErrors").querySelector(".num").textContent = s.errors.open;
+      $("statErrors24").textContent = s.errors.seen_last_24h;
+      $("statCritical").textContent = s.alerts.open_critical;
+      $("statActivity").textContent = s.activity.last_24h;
+      $("typeRow").innerHTML = TYPES.map(function(t){
+        var n = s.alerts.open_by_type[t] || 0;
+        return '<button type="button" class="type-chip' + (n ? " hot" : "") + '" data-type="' + t + '">' +
+          t.charAt(0).toUpperCase() + t.slice(1) + '<b>' + n + '</b></button>';
+      }).join("");
+    });
+  }
+  $("typeRow").addEventListener("click", function(e){
+    var chip = e.target.closest(".type-chip");
+    if(!chip) return;
+    $("aType").value = chip.getAttribute("data-type");
+    $("aStatus").value = "";
+    selectTab("alerts");
+    state.alerts = 1; loadAlerts();
+  });
+
+  // ----------------------------------------------------------- alerts
+  function loadAlerts(){
+    var q = qs({ type: $("aType").value, status: $("aStatus").value, severity: $("aSev").value, page: state.alerts, limit: LIMIT });
+    return api("GET", "/api/admin/monitoring/alerts" + q).then(function(r){
+      $("aBody").innerHTML = r.alerts.length ? r.alerts.map(function(a){
+        var acts = "";
+        if(a.status === "open") acts += '<button class="btn sm" type="button" data-alert="' + esc(a.id) + '" data-st="acknowledged">Acknowledge</button>';
+        if(a.status !== "resolved") acts += '<button class="btn sm ghost" type="button" data-alert="' + esc(a.id) + '" data-st="resolved">Resolve</button>';
+        return '<tr><td>' + badge("sev", a.severity) + '</td><td>' + esc(a.type) + '</td>' +
+          '<td class="msg"><b>' + esc(a.title) + '</b><br><span class="sub">' + esc(a.message) + '</span></td>' +
+          '<td>' + esc(a.occurrences) + '</td><td>' + when(a.last_seen) + '</td><td>' + badge("st", a.status) + '</td>' +
+          '<td><div class="actions">' + (acts || "–") + '</div></td></tr>';
+      }).join("") : '<tr><td colspan="7" class="empty">No alerts match these filters.</td></tr>';
+      pager($("aPager"), "alerts", r.total, r.page, loadAlerts);
+    });
+  }
+  $("aBody").addEventListener("click", function(e){
+    var b = e.target.closest("[data-alert]");
+    if(!b) return;
+    b.disabled = true;
+    api("PATCH", "/api/admin/monitoring/alerts/" + b.getAttribute("data-alert"), { status: b.getAttribute("data-st") })
+      .then(function(){ showAlert("ok", "Alert " + b.getAttribute("data-st") + "."); return Promise.all([loadAlerts(), loadSummary()]); })
+      .catch(function(err){ b.disabled = false; showAlert("err", err.message); });
+  });
+  $("aLoad").addEventListener("click", function(){ state.alerts = 1; loadAlerts().catch(fail); });
+
+  // ----------------------------------------------------------- errors
+  var ERR_ACTION = { acknowledged: "Ack", resolved: "Resolve", ignored: "Ignore", open: "Reopen" };
+  function loadErrors(){
+    var q = qs({ q: $("eQ").value.trim(), status: $("eStatus").value, severity: $("eSev").value, category: $("eCat").value, page: state.errors, limit: LIMIT });
+    return api("GET", "/api/admin/monitoring/errors" + q).then(function(r){
+      $("eBody").innerHTML = r.errors.length ? r.errors.map(function(x){
+        var acts = ["open","acknowledged","resolved","ignored"].filter(function(s){ return s !== x.status; }).map(function(s){
+          return '<button class="btn sm ghost" type="button" data-err="' + esc(x.id) + '" data-st="' + s + '">' + ERR_ACTION[s] + '</button>';
+        }).join("");
+        return '<tr><td class="mono">' + esc(x.code) + '<br><span class="sub">' + esc(x.category) + (x.http_status ? " · " + esc(x.http_status) : "") + '</span></td>' +
+          '<td class="msg">' + esc(x.message) + '</td><td>' + badge("sev", x.severity) + '</td><td><b>' + esc(x.count) + '</b></td>' +
+          '<td>' + when(x.last_seen) + '<br><span class="sub">first ' + when(x.first_seen) + '</span></td>' +
+          '<td class="mono">' + esc(x.last_method) + ' ' + esc(x.last_path) + '</td><td>' + badge("st", x.status) + '</td>' +
+          '<td><div class="actions">' + acts + '</div></td></tr>';
+      }).join("") : '<tr><td colspan="8" class="empty">No errors recorded for these filters.</td></tr>';
+      pager($("ePager"), "errors", r.total, r.page, loadErrors);
+    });
+  }
+  $("eBody").addEventListener("click", function(e){
+    var b = e.target.closest("[data-err]");
+    if(!b) return;
+    b.disabled = true;
+    api("PATCH", "/api/admin/monitoring/errors/" + b.getAttribute("data-err"), { status: b.getAttribute("data-st") })
+      .then(function(){ showAlert("ok", "Error marked " + b.getAttribute("data-st") + "."); return Promise.all([loadErrors(), loadSummary()]); })
+      .catch(function(err){ b.disabled = false; showAlert("err", err.message); });
+  });
+  $("eLoad").addEventListener("click", function(){ state.errors = 1; loadErrors().catch(fail); });
+  $("eQ").addEventListener("keydown", function(e){ if(e.key === "Enter"){ state.errors = 1; loadErrors().catch(fail); } });
+
+  // --------------------------------------------------------- activity
+  var ACTOR = { user: "Customer", driver: "Driver", admin: "Admin", anonymous: "Anonymous", system: "System" };
+  function dayIso(v, end){
+    if(!v) return "";
+    var d = new Date(v + (end ? "T23:59:59" : "T00:00:00"));
+    return isNaN(d) ? "" : d.toISOString();
+  }
+  function loadActivity(){
+    var q = qs({
+      q: $("lQ").value.trim(), actor_type: $("lActor").value, method: $("lMethod").value,
+      from: dayIso($("lFrom").value, false), to: dayIso($("lTo").value, true), page: state.activity, limit: LIMIT,
+    });
+    return api("GET", "/api/admin/monitoring/activity" + q).then(function(r){
+      $("lBody").innerHTML = r.activity.length ? r.activity.map(function(a){
+        return '<tr><td>' + when(a.created_at) + '</td>' +
+          '<td>' + esc(ACTOR[a.actor_type] || a.actor_type) + '<br><span class="mono sub">' + esc(a.actor_id || "–") + '</span></td>' +
+          '<td class="mono">' + esc(a.action) + '</td>' +
+          '<td>' + esc(a.entity) + (a.entity_id ? '<br><span class="mono sub">' + esc(a.entity_id) + '</span>' : "") + '</td>' +
+          '<td class="mono">' + esc(a.ip || "–") + '</td><td>' + esc(a.status_code || "–") + '</td></tr>';
+      }).join("") : '<tr><td colspan="6" class="empty">No activity matches this search.</td></tr>';
+      pager($("lPager"), "activity", r.total, r.page, loadActivity);
+    });
+  }
+  $("lLoad").addEventListener("click", function(){ state.activity = 1; loadActivity().catch(fail); });
+  $("lQ").addEventListener("keydown", function(e){ if(e.key === "Enter"){ state.activity = 1; loadActivity().catch(fail); } });
+
+  // ------------------------------------------------------------- tabs
+  var loaders = { alerts: loadAlerts, errors: loadErrors, activity: loadActivity };
+  function selectTab(name){
+    document.querySelectorAll(".tab").forEach(function(t){ t.setAttribute("aria-selected", t.getAttribute("data-tab") === name ? "true" : "false"); });
+    Object.keys(loaders).forEach(function(k){ $("panel-" + k).hidden = k !== name; });
+  }
+  document.querySelector(".tabs").addEventListener("click", function(e){
+    var t = e.target.closest(".tab");
+    if(!t) return;
+    var name = t.getAttribute("data-tab");
+    selectTab(name);
+    loaders[name]().catch(fail);
+  });
+  function currentTab(){ var t = document.querySelector('.tab[aria-selected="true"]'); return t ? t.getAttribute("data-tab") : "alerts"; }
+
+  // ---------------------------------------------- live alerts (SSE)
+  var toastTimer = null;
+  function toast(a){
+    var el = $("toast");
+    el.innerHTML = '<b>' + esc(a.severity).toUpperCase() + ' · ' + esc(a.type) + '</b><br>' + esc(a.title);
+    el.className = "toast show";
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ el.className = "toast"; }, 8000);
+  }
+  function setLive(on){
+    $("liveState").className = "live" + (on ? " on" : "");
+    $("liveState").querySelector("span").textContent = on ? "Live: on" : "Live: reconnecting";
+  }
+  function connectLive(){
+    fetch(API + "/api/admin/bookings/stream", { headers: authHeaders() }).then(function(res){
+      if(!res.ok || !res.body) throw new Error("stream");
+      setLive(true);
+      var reader = res.body.getReader(), decoder = new TextDecoder(), buf = "";
+      function pump(){
+        return reader.read().then(function(chunk){
+          if(chunk.done) throw new Error("closed");
+          buf += decoder.decode(chunk.value, { stream: true });
+          var parts = buf.split("\n\n"); buf = parts.pop();
+          parts.forEach(function(block){
+            var ev = null, data = "";
+            block.split("\n").forEach(function(l){
+              if(l.indexOf("event:") === 0) ev = l.slice(6).trim();
+              else if(l.indexOf("data:") === 0) data += l.slice(5).trim();
+            });
+            if(ev !== "system_alert" || !data) return;
+            try {
+              var a = JSON.parse(data);
+              if(a.is_new) toast(a);
+              loadSummary().catch(function(){});
+              if(currentTab() === "alerts") loadAlerts().catch(function(){});
+            } catch(e){}
+          });
+          return pump();
+        });
+      }
+      return pump();
+    }).catch(function(){
+      setLive(false);
+      setTimeout(connectLive, 5000);
+    });
+  }
+
+  function fail(err){ if(err && err.message !== "unauthorized") showAlert("err", err.message); }
+
+  $("logoutBtn").addEventListener("click", function(){
+    try { localStorage.removeItem(TOKEN_KEY); } catch(e){}
+    window.location.href = "admin-login.html";
+  });
+
+  Promise.all([loadSummary(), loadAlerts()]).catch(fail);
+  connectLive();
+  setInterval(function(){ loadSummary().catch(function(){}); loaders[currentTab()]().catch(function(){}); }, 60000);
+})();
+</script>
+</body>
+</html>

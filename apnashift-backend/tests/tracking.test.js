@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app } from '../src/app.js';
 import { applyTestSchema, truncateAll, makeTestClient, hasTestDb } from './helpers/db.js';
+import { driverStatus } from './helpers/trip.js';
 import {
   subscribe,
   unsubscribe,
@@ -204,10 +205,7 @@ describeDb('live tracking (DB)', () => {
 
     // Walk lifecycle to delivered via driver status API.
     for (const st of ['arrived', 'in_transit', 'delivered']) {
-      const r = await request(app)
-        .patch(`/api/driver/bookings/${booking.id}/status`)
-        .set('Authorization', `Bearer ${driver.token}`)
-        .send({ status: st });
+      const r = await driverStatus(driver.token, booking.id, st, user.token);
       expect(r.status).toBe(200);
       if (st !== 'delivered') {
         const p = await request(app)
@@ -427,10 +425,7 @@ describeDb('live tracking (DB)', () => {
 
     // Delivered booking drops out of actives.
     for (const st of ['arrived', 'in_transit', 'delivered']) {
-      await request(app)
-        .patch(`/api/driver/bookings/${booking.id}/status`)
-        .set('Authorization', `Bearer ${driver.token}`)
-        .send({ status: st });
+      await driverStatus(driver.token, booking.id, st, user.token);
     }
     const res2 = await request(app)
       .get('/api/admin/tracking/active')

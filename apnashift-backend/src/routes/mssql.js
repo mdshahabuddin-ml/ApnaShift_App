@@ -5,11 +5,12 @@
 import { Router } from 'express';
 import { isMssqlEnabled, mssqlQuery } from '../mssql/db.js';
 import { mssqlTarget } from '../mssql/config.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
 
 export const mssqlRoutes = Router();
 
-// GET /api/mssql/health (public, read-only)
-mssqlRoutes.get('/health', async (req, res) => {
+// GET /api/mssql/health — super_admin only (exposes server/db details)
+mssqlRoutes.get('/health', requireAuth, requireRole('super_admin'), async (req, res) => {
   if (!isMssqlEnabled()) {
     return res.status(503).json({ ok: false, error: 'mssql_not_configured', target: mssqlTarget() });
   }

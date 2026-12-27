@@ -1,19 +1,22 @@
 // Shared helper for DB integration tests: apply schema + migrations + seed,
 // truncate after each test. Mode decided by tests/setup.js (runs before test
-// file imports — see vitest.config.js setupFiles):
-//   TEST_DATABASE_URL set        -> pg against that URL (CI unchanged)
-//   else MSSQL_* creds in .env   -> mssql against ApnaShiftDB_test
-//   else                         -> no DB (suites skip via hasTestDb)
+// file imports — see vitest.config.js setupFiles) AND mirrored here (this
+// module must agree with setup.js or the app and the helper would use two
+// different engines):
+//   MSSQL_* creds present (local .env)  -> mssql against ApnaShiftDB_test
+//   else TEST_DATABASE_URL set (CI)     -> pg against that URL
+//   else                                -> no DB (suites skip via hasTestDb)
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { createMssqlPool, mssqlQuery } from '../../src/mssql/db.js';
+import { monitoringIdle } from '../../src/services/monitoring.js';
 
-export const testDbMode = process.env.TEST_DATABASE_URL
-  ? 'pg'
-  : process.env.MSSQL_USER
-    ? 'mssql'
+export const testDbMode = process.env.MSSQL_USER
+  ? 'mssql'
+  : process.env.TEST_DATABASE_URL
+    ? 'pg'
     : 'none';
 export const hasTestDb = testDbMode !== 'none';
 
@@ -42,8 +45,24 @@ let fkMetaCache = null;
 async function ensureMssqlSchema() {
   // Schema is fully guarded (IF NOT EXISTS / OBJECT_ID) — run once per process.
   if (schemaChecked) return;
-  const probe = await mssqlQuery('SELECT COUNT(*) AS n FROM sys.tables');
-  if (Number(probe.recordset[0].n) >= 20) {
+  // >=20 tables alone is NOT enough: an older test DB already satisfies that
+  // while missing newer migrations (009-013). Sentinel = table created by the
+  // NEWEST table-creating migration PLUS the Phase L column state (014 relaxes
+  // notifications.booking_id). When you add a migration that creates tables OR
+  // relaxes a guarded column, extend this probe so stale test DBs re-apply the
+  // (idempotent) files below.
+  const probe = await mssqlQuery(
+    `SELECT (SELECT COUNT(*) FROM sys.tables) AS n,
+            CASE WHEN OBJECT_ID('notification_templates', 'U') IS NOT NULL
+                  AND COLUMNPROPERTY(OBJECT_ID('notifications'), 'booking_id', 'AllowsNull') = 1
+                  AND COL_LENGTH('bookings', 'price_breakdown') IS NOT NULL
+                  AND OBJECT_ID('system_alerts', 'U') IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM sys.check_constraints
+                               WHERE parent_object_id = OBJECT_ID('admin_settings')
+                                 AND definition LIKE '%pricing%')
+                 THEN 1 ELSE 0 END AS sentinel`,
+  );
+  if (Number(probe.recordset[0].n) >= 20 && Number(probe.recordset[0].sentinel) === 1) {
     schemaChecked = true;
     return;
   }
@@ -242,6 +261,9 @@ export async function applyTestSchema(client, root) {
 }
 
 export async function truncateAll(client) {
+  // Background monitoring writes (activity/error/alert) from the previous
+  // test must land BEFORE the wipe, or they leak into the next test.
+  await monitoringIdle();
   // Clear all transactional tables + restore pricing seed (else ratesFor returns 400 unknown_vehicle).
   // pricing_rules is TRUNCATEd (so pricing PUT mutations do not leak), then seed re-inserted.
   // In mssql mode the TRUNCATE is emulated by the client (FK-ordered DELETEs).
@@ -253,6 +275,16 @@ export async function truncateAll(client) {
     'driver_declines', 'wa_conversations', 'notifications', 'device_tokens',
     'announcements', 'announcement_push_log',
     'app_releases', 'app_release_push_log',
+    // Control-center tables (db/mssql/009-013) — absent on CI's PG, so the
+    // existence filter below drops them there and truncation still works here.
+    'admin_settings_history', 'admin_settings',
+    'driver_commission_profiles', 'commission_rules',
+    'payout_transactions', 'settlement_approvals',
+    'reconciliation_items', 'payment_reconciliation',
+    'admin_role_members', 'admin_permissions', 'admin_roles',
+    'admin_audit_logs', 'notification_templates',
+    // Monitoring dashboard (db/mssql/016, db/migrations/029).
+    'error_catalog', 'activity_logs', 'system_alerts',
   ];
   // CI runs vitest against PG where db/mssql/005 was never applied — only
   // TRUNCATE tables that actually exist on this engine (both support

@@ -6,6 +6,7 @@ import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import { app } from '../src/app.js';
 import { applyTestSchema, truncateAll, makeTestClient, hasTestDb } from './helpers/db.js';
+import { driverStatus } from './helpers/trip.js';
 import { toPaise, paiseToRs, pctToBps, splitFare } from '../src/services/money.js';
 import { weekStartIST, isMondayDate, weekRangeUTC, effectiveStatus } from '../src/services/settlements.js';
 import path from 'node:path';
@@ -78,17 +79,14 @@ async function makeBooking(token, over = {}) {
   return res.body.booking;
 }
 
-async function acceptAndDeliver(driverToken, bookingId) {
+async function acceptAndDeliver(userToken, driverToken, bookingId) {
   await request(app)
     .patch(`/api/driver/bookings/${bookingId}/accept`)
     .set('Authorization', `Bearer ${driverToken}`)
     .expect(200);
   for (const st of ['arrived', 'in_transit', 'delivered']) {
-    await request(app)
-      .patch(`/api/driver/bookings/${bookingId}/status`)
-      .set('Authorization', `Bearer ${driverToken}`)
-      .send({ status: st })
-      .expect(200);
+    const r = await driverStatus(driverToken, bookingId, st, userToken);
+    expect(r.status).toBe(200);
   }
 }
 
@@ -154,14 +152,14 @@ describeDb('COD + weekly settlement (DB)', () => {
     const user = await makeUser(nextPhone());
     const driver = await makeDriver(nextPhone());
     const cash = await makeBooking(user.token, { payment_method: 'cash' });
-    await acceptAndDeliver(driver.token, cash.id);
+    await acceptAndDeliver(user.token, driver.token, cash.id);
     const row = await paymentByBooking(cash.id);
     expect(row.payment_method).toBe('cash');
     expect(row.payment_status).toBe('pending');
     expect(row.cash_confirmed_at).toBeNull();
 
     const upi = await makeBooking(user.token); // default upi
-    await acceptAndDeliver(driver.token, upi.id);
+    await acceptAndDeliver(user.token, driver.token, upi.id);
     const urow = await paymentByBooking(upi.id);
     expect(urow.payment_status).toBe('collected');
   });
@@ -171,7 +169,7 @@ describeDb('COD + weekly settlement (DB)', () => {
     const driver = await makeDriver(nextPhone());
     const other = await makeDriver(nextPhone());
     const cash = await makeBooking(user.token, { payment_method: 'cash' });
-    await acceptAndDeliver(driver.token, cash.id);
+    await acceptAndDeliver(user.token, driver.token, cash.id);
     const row = await paymentByBooking(cash.id);
 
     // Foreign driver -> 404 (own rows only).
@@ -202,7 +200,7 @@ describeDb('COD + weekly settlement (DB)', () => {
 
     // Non-cash payment -> 409.
     const upi = await makeBooking(user.token);
-    await acceptAndDeliver(driver.token, upi.id);
+    await acceptAndDeliver(user.token, driver.token, upi.id);
     const urow = await paymentByBooking(upi.id);
     const notCash = await request(app)
       .post(`/api/driver/payments/${urow.id}/confirm-cash`)
@@ -211,7 +209,7 @@ describeDb('COD + weekly settlement (DB)', () => {
 
     // Unverified driver blocked even with a valid pending row.
     const cash2 = await makeBooking(user.token, { payment_method: 'cash' });
-    await acceptAndDeliver(driver.token, cash2.id);
+    await acceptAndDeliver(user.token, driver.token, cash2.id);
     await client.query('UPDATE drivers SET is_verified = FALSE WHERE id = $1', [driver.user.id]);
     const row2 = await paymentByBooking(cash2.id);
     const unv = await request(app)
@@ -225,8 +223,8 @@ describeDb('COD + weekly settlement (DB)', () => {
     const driver = await makeDriver(nextPhone());
     const b1 = await makeBooking(user.token, { payment_method: 'cash' });
     const b2 = await makeBooking(user.token); // upi
-    await acceptAndDeliver(driver.token, b1.id);
-    await acceptAndDeliver(driver.token, b2.id);
+    await acceptAndDeliver(user.token, driver.token, b1.id);
+    await acceptAndDeliver(user.token, driver.token, b2.id);
     // Confirm only b1 — b2 (upi) is collected at delivery already.
     const r1 = await paymentByBooking(b1.id);
     await request(app)
@@ -290,7 +288,7 @@ describeDb('COD + weekly settlement (DB)', () => {
     const user = await makeUser(nextPhone());
     const driver = await makeDriver(nextPhone());
     const b = await makeBooking(user.token, { payment_method: 'cash' });
-    await acceptAndDeliver(driver.token, b.id);
+    await acceptAndDeliver(user.token, driver.token, b.id);
 
     const gen1 = await admin(request(app).post('/api/admin/settlement-periods/generate')).send({
       driver_id: driver.user.id,
@@ -314,8 +312,8 @@ describeDb('COD + weekly settlement (DB)', () => {
     const driver = await makeDriver(nextPhone());
     const b1 = await makeBooking(user.token, { payment_method: 'cash' });
     const b2 = await makeBooking(user.token);
-    await acceptAndDeliver(driver.token, b1.id);
-    await acceptAndDeliver(driver.token, b2.id);
+    await acceptAndDeliver(user.token, driver.token, b1.id);
+    await acceptAndDeliver(user.token, driver.token, b2.id);
     const r1 = await paymentByBooking(b1.id);
     await request(app)
       .post(`/api/driver/payments/${r1.id}/confirm-cash`)
@@ -378,7 +376,7 @@ describeDb('COD + weekly settlement (DB)', () => {
     const user = await makeUser(nextPhone());
     const driver = await makeDriver(nextPhone());
     const b = await makeBooking(user.token, { payment_method: 'cash' });
-    await acceptAndDeliver(driver.token, b.id);
+    await acceptAndDeliver(user.token, driver.token, b.id);
     const row = await paymentByBooking(b.id);
     await request(app)
       .post(`/api/driver/payments/${row.id}/confirm-cash`)
@@ -426,7 +424,7 @@ describeDb('COD + weekly settlement (DB)', () => {
     const user = await makeUser(nextPhone());
     const driver = await makeDriver(nextPhone());
     const b = await makeBooking(user.token, { payment_method: 'cash' });
-    await acceptAndDeliver(driver.token, b.id);
+    await acceptAndDeliver(user.token, driver.token, b.id);
     const row = await paymentByBooking(b.id);
     await request(app)
       .post(`/api/driver/payments/${row.id}/confirm-cash`)

@@ -4,7 +4,7 @@
   "description": "ApnaShift MVP backend: on-demand shifting (pickup, mini truck, mini tractor) for one city",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "start": "node src/server.js",
@@ -15,6 +15,7 @@
     "db:migrate:mssql": "node scripts/migrate-mssql.js",
     "tracking:prune": "node scripts/prune-locations.js",
     "notifications:prune": "node scripts/prune-notifications.js",
+    "reminders:settlement": "node scripts/settlement-reminders.js",
     "admin:create": "node scripts/create-admin.js"
   },
   "dependencies": {
@@ -23,6 +24,7 @@
     "dotenv": "^16.4.5",
     "express": "^4.21.2",
     "express-rate-limit": "^7.4.1",
+    "firebase-admin": "^14.5.0",
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.2",
     "mssql": "^12.7.2",

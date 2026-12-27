@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app } from '../src/app.js';
 import { applyTestSchema, truncateAll, makeTestClient, hasTestDb } from './helpers/db.js';
+import { driverStatus } from './helpers/trip.js';
 import { toPaise, splitFare } from '../src/services/money.js';
 
 const HAS_DB = hasTestDb;
@@ -75,17 +76,14 @@ async function makeBooking(token, over = {}) {
   return res.body.booking;
 }
 
-async function acceptAndDeliver(driverToken, bookingId) {
+async function acceptAndDeliver(userToken, driverToken, bookingId) {
   await request(app)
     .patch(`/api/driver/bookings/${bookingId}/accept`)
     .set('Authorization', `Bearer ${driverToken}`)
     .expect(200);
   for (const st of ['arrived', 'in_transit', 'delivered']) {
-    await request(app)
-      .patch(`/api/driver/bookings/${bookingId}/status`)
-      .set('Authorization', `Bearer ${driverToken}`)
-      .send({ status: st })
-      .expect(200);
+    const r = await driverStatus(driverToken, bookingId, st, userToken);
+    expect(r.status).toBe(200);
   }
 }
 
@@ -176,7 +174,8 @@ describeDb('upi + snapshot commission + due limit + dispute (DB)', () => {
       .set('Authorization', `Bearer ${user.token}`)
       .send(bookingPayload({ payment_method: 'online' }));
     expect(online.status).toBe(400);
-    expect(online.body.error).toBe('unsupported_payment_method');
+    // Zod enum rejects 'online' before the route backstop (validation/booking.js).
+    expect(online.body.error).toBe('validation_failed');
   });
 
   it('commission comes from system price + pricing_rules snapshot (driver input ignored)', async () => {
@@ -228,11 +227,8 @@ describeDb('upi + snapshot commission + due limit + dispute (DB)', () => {
       .set('Authorization', `Bearer ${d2.token}`)
       .expect(200);
     for (const st of ['arrived', 'in_transit', 'delivered']) {
-      await request(app)
-        .patch(`/api/driver/bookings/${bPickup.id}/status`)
-        .set('Authorization', `Bearer ${d2.token}`)
-        .send({ status: st })
-        .expect(200);
+      const r = await driverStatus(d2.token, bPickup.id, st, user.token);
+      expect(r.status).toBe(200);
     }
     const ledger = await admin(request(app).get('/api/admin/ledger'));
     const pay = ledger.body.payments.find((p) => p.booking_id === bPickup.id);
@@ -249,7 +245,7 @@ describeDb('upi + snapshot commission + due limit + dispute (DB)', () => {
     const user = await makeUser(nextPhone());
     const driver = await makeDriver(nextPhone());
     const b = await makeBooking(user.token);
-    await acceptAndDeliver(driver.token, b.id);
+    await acceptAndDeliver(user.token, driver.token, b.id);
     const exp = splitFare(toPaise(b.price_rs), 1500);
 
     const due = await request(app)
@@ -296,7 +292,7 @@ describeDb('upi + snapshot commission + due limit + dispute (DB)', () => {
     const user = await makeUser(nextPhone());
     const driver = await makeDriver(nextPhone());
     const b1 = await makeBooking(user.token);
-    await acceptAndDeliver(driver.token, b1.id);
+    await acceptAndDeliver(user.token, driver.token, b1.id);
     const exp = splitFare(toPaise(b1.price_rs), 1500);
     expect(exp.commissionPaise).toBeGreaterThan(5000); // over Rs 50
 
@@ -370,11 +366,8 @@ describeDb('upi + snapshot commission + due limit + dispute (DB)', () => {
 
     // Money untouched by the flag: advance (already accepted) then check split.
     for (const st of ['arrived', 'in_transit', 'delivered']) {
-      await request(app)
-        .patch(`/api/driver/bookings/${b.id}/status`)
-        .set('Authorization', `Bearer ${driver.token}`)
-        .send({ status: st })
-        .expect(200);
+      const r = await driverStatus(driver.token, b.id, st, user.token);
+      expect(r.status).toBe(200);
     }
     const ledger = await admin(request(app).get('/api/admin/ledger'));
     const pay = ledger.body.payments.find((p) => p.booking_id === b.id);

@@ -1,9 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../api/api_client.dart';
 import '../auth/admin_session.dart';
 import '../auth/session.dart';
-import '../config/api_config.dart';
 import '../settings/app_settings.dart';
 import 'admin_login_screen.dart';
 import 'staff_login_screen.dart';
@@ -45,11 +45,25 @@ String _friendly(String code) {
     case 'phone_taken':
       return 'This number is already registered — tap Login.';
     case 'network_error':
-      return 'Unable to connect to the server. Is the server running at $apiBaseUrl? (for local use --dart-define=API_BASE_URL=$apiLocalEmulatorUrl)';
+      return 'Unable to connect to the server. Check your network and the server URL.';
     case 'api_base_url_missing':
-      return 'API URL is not set. Run flutter run with --dart-define=API_BASE_URL=$apiLocalEmulatorUrl (emulator) or http://<laptop-LAN-IP>:3000 (phone).';
+      return 'API URL is not set. Run flutter run with --dart-define=API_BASE_URL=http://10.0.2.2:3000 (emulator) or http://<laptop-LAN-IP>:3000 (phone).';
+    case 'invalid_otp':
+      return 'Incorrect or expired OTP. You have 5 attempts within 10 minutes.';
+    case 'otp_unavailable':
+      return 'Password reset is temporarily unavailable. Please try again later.';
+    case 'delivery_otp_required':
+      return 'The customer must share the 6-digit delivery code from their app.';
+    case 'otp_invalid':
+      return 'Incorrect delivery code. 5 attempts allowed.';
+    case 'otp_expired':
+      return 'Delivery code expired — the customer can refresh to get a new one.';
+    case 'otp_locked':
+      return 'Too many wrong codes — ask the customer to refresh their app for a fresh code.';
+    case 'update_required':
+      return 'Please update the app to continue.';
     default:
-      return 'Login failed ($code). Is the server running at $apiBaseUrl?';
+      return 'Login failed ($code). Check your network and the server URL.';
   }
 }
 
@@ -70,6 +84,35 @@ class _LoginScreenState extends State<LoginScreen> {
   final _otpPhone = TextEditingController();
   final _otp = TextEditingController();
   final _newPass = TextEditingController();
+  // OTP resend cooldown (seconds)
+  int _otpResendCooldown = 0;
+  Timer? _otpResendTimer;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _phone.dispose();
+    _pass.dispose();
+    _otpPhone.dispose();
+    _otp.dispose();
+    _newPass.dispose();
+    _otpResendTimer?.cancel();
+    super.dispose();
+  }
+
+  void _startResendCooldown() {
+    _otpResendTimer?.cancel();
+    _otpResendTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) { t.cancel(); return; }
+      if (_otpResendCooldown > 0) {
+        setState(() => _otpResendCooldown--);
+      } else {
+        t.cancel();
+      }
+    });
+  }
+
+  bool _validPhone(String d) => RegExp(r'^[6-9][0-9]{9}$').hasMatch(d);
 
   String _normalizePhone(String v) {
     var d = v.replaceAll(RegExp(r'\D'), '');
@@ -77,8 +120,6 @@ class _LoginScreenState extends State<LoginScreen> {
     if (d.length == 11 && d.startsWith('0')) d = d.substring(1);
     return d;
   }
-
-  bool _validPhone(String d) => RegExp(r'^[6-9][0-9]{9}$').hasMatch(d);
 
   Future<void> _go() async {
     final phone = _normalizePhone(_phone.text);
@@ -143,25 +184,25 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
-  @override
-  void dispose() {
-    _name.dispose();
-    _phone.dispose();
-    _pass.dispose();
-    _otpPhone.dispose();
-    _otp.dispose();
-    _newPass.dispose();
-    super.dispose();
-  }
-
   Future<void> _sendOtp() async {
+    // Validate and prefill from main phone field if empty.
+    final phone = _normalizePhone(_otpPhone.text.isEmpty ? _phone.text : _otpPhone.text);
+    if (!_validPhone(phone)) {
+      setState(() => _error = 'Enter a valid 10-digit mobile number.');
+      return;
+    }
+    if (_otpPhone.text.isEmpty) {
+      _otpPhone.text = phone; // prefill for user
+    }
     setState(() {
       _busy = true;
       _error = null;
+      _otpResendCooldown = 60; // start cooldown
+      _startResendCooldown();
     });
     try {
       final d = await widget.session.api.post('/api/auth/forgot-password',
-          body: {'phone': _normalizePhone(_otpPhone.text)});
+          body: {'phone': phone});
       if (!mounted) return;
       setState(() => _busy = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -184,6 +225,10 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _reset() async {
+    if (_newPass.text.length < 8) {
+      setState(() => _error = 'New password must be at least 8 characters.');
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -520,11 +565,13 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             const SizedBox(height: 8),
             ElevatedButton(
-              onPressed: _busy ? null : _sendOtp,
+              onPressed: (_busy || _otpResendCooldown > 0) ? null : _sendOtp,
               style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.white24,
                   foregroundColor: navy),
-              child: const Text('Send OTP'),
+              child: Text(_otpResendCooldown > 0
+                  ? 'Resend OTP (${_otpResendCooldown}s)'
+                  : 'Send OTP'),
             ),
             const SizedBox(height: 8),
             TextField(

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:latlong2/latlong.dart';
 import '../api/api_client.dart';
 import '../api/bookings_api.dart';
@@ -39,17 +40,38 @@ class _TrackingScreenState extends State<TrackingScreen> {
   bool _loading = true;
   Timer? _poll;
 
+  /// Silent failures — 3 baar laga fail hone par screen "stale" dikhaye
+  /// (pehle khamoshi se purana snapshot dikhta rehta tha).
+  int _misses = 0;
+  DateTime? _lastOk;
+  static const Set<String> kTerminalStatus = {'delivered', 'cancelled'};
+
   @override
   void initState() {
     super.initState();
     _fetch();
-    _poll = Timer.periodic(const Duration(seconds: 10), (_) => _fetch(silent: true));
   }
 
   @override
   void dispose() {
     _poll?.cancel();
     super.dispose();
+  }
+
+  /// Delivered/cancelled ke baad GPS points stop ho jate hain — poll ko
+  /// zinda rakhne se sirf battery + 403/404 spam milta hai.
+  void _syncPoll() {
+    final active = _snap?['tracking'] is Map &&
+        (_snap!['tracking'] as Map)['active'] == true;
+    final status = _booking?.status;
+    final done = status != null && kTerminalStatus.contains(status);
+    if (done || !active) {
+      _poll?.cancel();
+      _poll = null;
+      return;
+    }
+    _poll ??=
+        Timer.periodic(const Duration(seconds: 10), (_) => _fetch(silent: true));
   }
 
   Future<void> _fetch({bool silent = false}) async {
@@ -91,9 +113,27 @@ class _TrackingScreenState extends State<TrackingScreen> {
         _loading = false;
         _error = null;
       });
+      _misses = 0;
+      _lastOk = DateTime.now();
+      _syncPoll();
     } catch (e) {
       if (!mounted) return;
-      if (silent) return;
+      if (isAuthError(e)) {
+        _poll?.cancel();
+        unawaited(widget.session.logout());
+        final m = ScaffoldMessenger.of(context);
+        Navigator.of(context).pop();
+        m.showSnackBar(const SnackBar(
+            content: Text('Your session has expired — please log in again.')));
+        return;
+      }
+      _misses++;
+      // Silent poll ki failure par purana snapshot rakhna theek hai, lekin
+      // user ko pata chalna chahiye ki data stale hai (nirasha se).
+      if (silent) {
+        setState(() {});
+        return;
+      }
       setState(() {
         _error = e is ApiException
             ? 'Tracking failed (${e.code}). Try again.'
@@ -102,6 +142,8 @@ class _TrackingScreenState extends State<TrackingScreen> {
       });
     }
   }
+
+  bool get _stale => _misses >= 3;
 
   @override
   Widget build(BuildContext context) {
@@ -149,6 +191,25 @@ class _TrackingScreenState extends State<TrackingScreen> {
                         tileTemplate: _tiles,
                       ),
                       const SizedBox(height: 8),
+                      if (_stale)
+                        Card(
+                          color: Colors.amber.shade50,
+                          child: ListTile(
+                            leading:
+                                const Icon(Icons.signal_wifi_off, size: 20),
+                            title: const Text(
+                                'Live location may be outdated',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 14)),
+                            subtitle: Text(
+                                _lastOk == null
+                                    ? 'Could not reach the server.'
+                                    : 'Last updated at '
+                                        '${TimeOfDay.fromDateTime(_lastOk!).format(context)} — pull down to retry.',
+                                style: const TextStyle(fontSize: 12)),
+                          ),
+                        ),
                       Card(
                         child: ListTile(
                           title: Text(
@@ -159,6 +220,50 @@ class _TrackingScreenState extends State<TrackingScreen> {
                               'Tracking: ${tracking?['state'] ?? '—'} • Updated: ${tracking?['last_updated'] ?? '—'} (${tracking?['age_s'] ?? '—'}s ago)'),
                         ),
                       ),
+                      if (_booking?.status == 'in_transit' && _booking?.deliveryOtp != null)
+                        Card(
+                          color: Colors.green.shade50,
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('Delivery Verification Code',
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.green)),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    Text(
+                                      _booking!.deliveryOtp!,
+                                      style: const TextStyle(
+                                          fontSize: 28,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 4),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    IconButton(
+                                      icon: const Icon(Icons.copy, size: 20),
+                                      onPressed: () {
+                                        Clipboard.setData(
+                                            ClipboardData(text: _booking!.deliveryOtp!));
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                            const SnackBar(content: Text('Delivery code copied.')));
+                                      },
+                                      tooltip: 'Copy code',
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                const Text(
+                                  'Share this 6-digit code with the driver only at drop-off to complete the delivery.',
+                                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       if (driver != null)
                         Card(
                           child: ListTile(

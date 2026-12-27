@@ -59,9 +59,11 @@ class DriverApi {
     await _api.post('/api/driver/bookings/$id/decline');
   }
 
-  Future<Booking> advance(String id, String status) async {
+  Future<Booking> advance(String id, String status, {String? otp}) async {
+    final body = {'status': status};
+    if (otp != null) body['otp'] = otp;
     final d = await _api
-        .patch('/api/driver/bookings/$id/status', body: {'status': status});
+        .patch('/api/driver/bookings/$id/status', body: body);
     return Booking.fromJson(
         Map<String, dynamic>.from(d['booking'] as Map));
   }

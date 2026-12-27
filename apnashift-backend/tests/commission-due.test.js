@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app } from '../src/app.js';
 import { applyTestSchema, truncateAll, makeTestClient, hasTestDb } from './helpers/db.js';
+import { driverStatus } from './helpers/trip.js';
 import { toPaise, paiseToRs, pctToBps, splitFare } from '../src/services/money.js';
 
 const HAS_DB = hasTestDb;
@@ -76,17 +77,14 @@ async function makeBooking(token, over = {}) {
   return res.body.booking;
 }
 
-async function acceptAndDeliver(driverToken, bookingId) {
+async function acceptAndDeliver(userToken, driverToken, bookingId) {
   await request(app)
     .patch(`/api/driver/bookings/${bookingId}/accept`)
     .set('Authorization', `Bearer ${driverToken}`)
     .expect(200);
   for (const st of ['arrived', 'in_transit', 'delivered']) {
-    await request(app)
-      .patch(`/api/driver/bookings/${bookingId}/status`)
-      .set('Authorization', `Bearer ${driverToken}`)
-      .send({ status: st })
-      .expect(200);
+    const r = await driverStatus(driverToken, bookingId, st, userToken);
+    expect(r.status).toBe(200);
   }
 }
 
@@ -129,7 +127,7 @@ describeDb('commission_due ledger (DB)', () => {
     const driverPhone = nextPhone();
     const driver = await makeDriver(driverPhone);
     const booking = await makeBooking(user.token);
-    await acceptAndDeliver(driver.token, booking.id);
+    await acceptAndDeliver(user.token, driver.token, booking.id);
 
     const row = await driverRowByPhone(driverPhone);
     const pay = await client.query('SELECT platform_commission FROM payments WHERE booking_id = $1', [
@@ -149,9 +147,9 @@ describeDb('commission_due ledger (DB)', () => {
     const d1 = await makeDriver(d1Phone);
     const d2 = await makeDriver(d2Phone);
     // d1: two deliveries (bigger due), d2: one delivery.
-    await acceptAndDeliver(d1.token, (await makeBooking(user.token)).id);
-    await acceptAndDeliver(d1.token, (await makeBooking(user.token)).id);
-    await acceptAndDeliver(d2.token, (await makeBooking(user.token)).id);
+    await acceptAndDeliver(user.token, d1.token, (await makeBooking(user.token)).id);
+    await acceptAndDeliver(user.token, d1.token, (await makeBooking(user.token)).id);
+    await acceptAndDeliver(user.token, d2.token, (await makeBooking(user.token)).id);
 
     const res = await admin(request(app).get('/api/admin/drivers/commission-summary'));
     expect(res.status).toBe(200);
@@ -174,7 +172,7 @@ describeDb('commission_due ledger (DB)', () => {
     const driverPhone = nextPhone();
     const driver = await makeDriver(driverPhone);
     const booking = await makeBooking(user.token);
-    await acceptAndDeliver(driver.token, booking.id);
+    await acceptAndDeliver(user.token, driver.token, booking.id);
     const before = await driverRowByPhone(driverPhone);
     const duePaise = toPaise(before.commission_due);
     expect(duePaise).toBeGreaterThan(0);
@@ -239,7 +237,7 @@ describeDb('commission_due ledger (DB)', () => {
     const driver = await makeDriver(driverPhone);
     const driverId = (await client.query('SELECT id FROM drivers WHERE phone = $1', [driverPhone]))
       .rows[0].id;
-    await acceptAndDeliver(driver.token, (await makeBooking(user.token)).id);
+    await acceptAndDeliver(user.token, driver.token, (await makeBooking(user.token)).id);
 
     for (const bad of [{ amount_rs: 0 }, { amount_rs: -5 }, {}]) {
       const r = await admin(
@@ -254,7 +252,7 @@ describeDb('commission_due ledger (DB)', () => {
     const driverPhone = nextPhone();
     const driver = await makeDriver(driverPhone);
     const booking = await makeBooking(user.token);
-    await acceptAndDeliver(driver.token, booking.id);
+    await acceptAndDeliver(user.token, driver.token, booking.id);
 
     const res = await request(app)
       .get('/api/driver/commission-due')
@@ -269,7 +267,7 @@ describeDb('commission_due ledger (DB)', () => {
     const driverPhone = nextPhone();
     const driver = await makeDriver(driverPhone);
     const b1 = await makeBooking(user.token);
-    await acceptAndDeliver(driver.token, b1.id);
+    await acceptAndDeliver(user.token, driver.token, b1.id);
 
     process.env.COMMISSION_DUE_LIMIT = '0';
     const b2 = await makeBooking(user.token);
@@ -291,7 +289,7 @@ describeDb('commission_due ledger (DB)', () => {
     const driverPhone = nextPhone();
     const driver = await makeDriver(driverPhone);
     const booking = await makeBooking(user.token);
-    await acceptAndDeliver(driver.token, booking.id);
+    await acceptAndDeliver(user.token, driver.token, booking.id);
     const before = await driverRowByPhone(driverPhone);
     const paymentId = (
       await client.query('SELECT id FROM payments WHERE booking_id = $1', [booking.id])

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app } from '../src/app.js';
 import { applyTestSchema, truncateAll, makeTestClient, hasTestDb, indexExists, checkConstraintDefs } from './helpers/db.js';
+import { driverStatus } from './helpers/trip.js';
 
 const HAS_DB = hasTestDb;
 const describeDb = HAS_DB ? describe : describe.skip;
@@ -85,10 +86,7 @@ async function deliverBooking(userToken, driverToken) {
   steps.accepted = accepted.body.booking;
 
   for (const s of ['arrived', 'in_transit', 'delivered']) {
-    const r = await request(app)
-      .patch(`/api/driver/bookings/${steps.pending.id}/status`)
-      .set(dAuth)
-      .send({ status: s });
+    const r = await driverStatus(driverToken, steps.pending.id, s, userToken);
     expect(r.status).toBe(200);
     steps[s] = r.body.booking;
   }

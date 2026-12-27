@@ -4,9 +4,10 @@ import { query } from '../db.js';
 
 export async function requireVerifiedDriver(req, res, next) {
   try {
-    const found = await query('SELECT id, vehicle_type, is_verified, is_active FROM drivers WHERE id = $1', [
-      req.user.id,
-    ]);
+    const found = await query(
+      'SELECT id, name, vehicle_type, is_verified, is_active FROM drivers WHERE id = $1',
+      [req.user.id],
+    );
     if (found.rowCount === 0) {
       return res.status(404).json({ ok: false, error: 'not_found' });
     }

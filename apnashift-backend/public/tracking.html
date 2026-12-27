@@ -70,6 +70,8 @@
   .pay-box{background:#fff8e2;border:2px dashed var(--navy);border-radius:10px;padding:12px;margin-top:10px}
   .pay-box .upi-big{font-family:"Baloo 2","Comic Sans MS",system-ui,sans-serif;font-weight:800;font-size:1.35rem;color:var(--navy);word-break:break-all;margin:4px 0 8px}
   .pay-box .meta{font-size:.84rem;color:var(--muted);margin:8px 0 0}
+  .otp-box{background:#e6f6ea;border:2px solid var(--green);border-radius:10px;padding:12px;margin-top:10px}
+  .otp-box .otp-big{font-family:"Baloo 2",system-ui,sans-serif;font-weight:800;font-size:1.7rem;letter-spacing:6px;color:#0d5c26;margin:6px 0 8px}
   .dispute-box{margin-top:10px;font-size:.88rem}
   .dispute-box summary{cursor:pointer;font-weight:700;color:var(--navy)}
   .dispute-box input{width:100%;font:inherit;color:var(--ink);background:#fff;border:2px solid var(--border);border-radius:10px;padding:9px 12px;margin-top:8px}
@@ -161,11 +163,12 @@
   // tracking.stale_after_ms/offline_after_ms). Hard-coded values are only
   // the boot fallback before the first snapshot arrives.
   var STALE_MS = 60000, OFFLINE_MS = 180000;
-  // Map tiles: Geoapify template fetched at runtime from /api/geo/config
-  // (key lives in backend env, never hard-coded here). OSM fallback, then
-  // CARTO backup (OSM servers 403-block some networks — auto-switch).
-  var TILE_TEMPLATE = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-  var TILE_ATTRIB = "&copy; OpenStreetMap contributors";
+  // Map tiles: OpenStreetMap (CARTO raster, keyless) template fetched at
+  // runtime from /api/geo/config — nothing is hard-coded here. Primary is
+  // our own server proxy (works before login); CARTO direct is the backup.
+  // Never tile.openstreetmap.org: OSM 403-blocks it ("Access blocked").
+  var TILE_TEMPLATE = API_BASE_URL + "/api/geo/tiles/{z}/{x}/{y}.png";
+  var TILE_ATTRIB = "&copy; OpenStreetMap contributors &copy; CARTO";
   var CARTO_TEMPLATE = "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png";
   var tileErrCount = 0, cartoActive = false, trackTiles = null;
 
@@ -236,7 +239,7 @@
     in_transit: "IN TRANSIT", delivered: "DELIVERED", cancelled: "CANCELLED"
   };
 
-  // ---- Map (Leaflet + Geoapify tiles via /api/geo/config, OSM fallback, CARTO backup).
+  // ---- Map (Leaflet + OpenStreetMap tiles via /api/geo/config).
   // Text fallback if CDN blocked.
   var map = null, vehicleMarker = null, headingMarker = null, accuracyCircle = null, pickupMarker = null, dropMarker = null, routeLine = null;
   var routeGeometry = null, routeMeta = null, routeLoadedFor = "";
@@ -305,7 +308,7 @@
       if(d && typeof d.lat === "number" && !dropMarker){
         dropMarker = L.marker([d.lat, d.lng]).addTo(map).bindPopup("Drop: " + (d.address || ""));
       }
-      // Route polyline: Geoapify driving geometry when available,
+      // Route polyline: OpenStreetMap (OSRM) driving geometry when available,
       // otherwise a straight pickup→drop fallback line.
       if(!routeLine){
         var line = null;
@@ -332,6 +335,17 @@
       : "Last update: — (driver has not shared location yet)";
     bookLine.textContent = "Booking #" + bookingId;
     var h = "";
+    // Delivery OTP — sirf in_transit (API wahi par bhejta hai). Ye wahi code
+    // hai jo customer booking-detail screen par bhi dekhta hai.
+    if(lastBooking && lastBooking.status === "in_transit" && lastBooking.delivery_otp){
+      var otpVal = esc(lastBooking.delivery_otp);
+      h += '<div class="otp-box" aria-label="Delivery verification code">' +
+        "<div><strong>Delivery Verification Code</strong></div>" +
+        '<div class="otp-big">' + otpVal + "</div>" +
+        '<button type="button" class="btn ghost" data-copy-otp="' + otpVal + '">Copy code</button>' +
+        '<p class="meta">Share this code with your driver at drop — the delivery completes only when they enter it.</p>' +
+        "</div>";
+    }
     if(lastDriver){
       h += "<div><strong>Driver:</strong> " + esc(lastDriver.name || "—") + "</div>";
       h += "<div><strong>Vehicle:</strong> " + esc(lastDriver.vehicle_type || "—") + " • " + esc(lastDriver.vehicle_number || "—") + "</div>";
@@ -357,7 +371,7 @@
     if(routeMeta && (routeMeta.distance_m != null || routeMeta.duration_s != null)){
       var km = routeMeta.distance_m != null ? (routeMeta.distance_m / 1000).toFixed(1) + " km" : "—";
       var mins = routeMeta.duration_s != null ? Math.round(routeMeta.duration_s / 60) + " min" : "—";
-      h += '<div class="meta">Route (Geoapify): ' + esc(km) + ' • ~' + esc(mins) + ' drive</div>';
+      h += '<div class="meta">Route (OSM): ' + esc(km) + ' • ~' + esc(mins) + ' drive</div>';
     }
     detailBox.innerHTML = h || '<p class="meta">Loading…</p>';
     renderMap();
@@ -418,8 +432,8 @@
   }
 
   document.addEventListener("click", function(ev){
-    var copyBtn = ev.target.closest ? ev.target.closest("[data-copy-upi]") : null;
-    if(copyBtn){ copyText(copyBtn.getAttribute("data-copy-upi") || "", copyBtn); return; }
+    var copyBtn = ev.target.closest ? (ev.target.closest("[data-copy-upi]") || ev.target.closest("[data-copy-otp]")) : null;
+    if(copyBtn){ copyText(copyBtn.getAttribute("data-copy-upi") || copyBtn.getAttribute("data-copy-otp") || "", copyBtn); return; }
     var sendBtn = ev.target.closest ? ev.target.closest("[data-dispute-send]") : null;
     if(!sendBtn) return;
     var input = document.querySelector("[data-dispute-reason]");
@@ -478,8 +492,9 @@
     return { "Authorization": "Bearer " + getToken() };
   }
 
-  // Map config: Geoapify tile template + server thresholds. Key backend env
-  // me rehta hai — yahan hard-code nahi hota. Fail ho to OSM fallback.
+  // Map config: OpenStreetMap tile template + server thresholds. Keyless,
+  // so nothing here is a secret — the host still comes from the server.
+  // Fail ho to CARTO fallback rehta hai.
   function loadGeoConfig(){
     return fetch(API_BASE_URL + "/api/geo/config", { headers: authHeaders() })
       .then(function(r){ return r.json().then(function(b){ return { status: r.status, body: b }; }); })
@@ -492,15 +507,15 @@
             if(typeof res.body.thresholds.stale_after_ms === "number") STALE_MS = res.body.thresholds.stale_after_ms;
             if(typeof res.body.thresholds.offline_after_ms === "number") OFFLINE_MS = res.body.thresholds.offline_after_ms;
           }
-          if(res.body.geoapify && res.body.geoapify.enabled){
-            mapNote.textContent = "Driver's real GPS location — will update live on the Geoapify map.";
+          if(res.body.osm && res.body.osm.enabled){
+            mapNote.textContent = "Driver's real GPS location — will update live on the OpenStreetMap map.";
           }
         }
       })
       .catch(function(){ /* OSM fallback rehne do */ });
   }
 
-  // Route overlay: Geoapify driving geometry pickup→drop (one fetch per booking).
+  // Route overlay: OpenStreetMap driving geometry pickup→drop (one fetch per booking).
   function loadRoute(){
     if(!lastBooking || !lastBooking.pickup || !lastBooking.drop) return;
     var p = lastBooking.pickup, d = lastBooking.drop;
@@ -517,7 +532,7 @@
         if(res.status === 200 && res.body && res.body.ok && Array.isArray(res.body.geometry)){
           routeGeometry = res.body.geometry;
           routeMeta = { distance_m: res.body.distance_m, duration_s: res.body.duration_s };
-          routeLine = null; // dobara banao taaki Geoapify geometry lage
+          routeLine = null; // dobara banao taaki OSM geometry lage
           render();
         }
       })

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:screenshot/screenshot.dart';
@@ -18,13 +19,27 @@ import 'screens/home_screen.dart';
 import 'screens/login_screen.dart' show navy, yellow, LoginScreen;
 import 'settings/app_settings.dart';
 import 'services/announcement_store.dart';
+import 'services/fcm_service.dart';
 import 'services/update_check_service.dart';
 import 'theme/app_theme.dart';
 import 'util/error_reporter.dart';
 import 'widgets/callback_popup.dart';
 
+Future<void> _initializeFirebase() async {
+  try {
+    await Firebase.initializeApp();
+    await FCMService().initialize();
+  } catch (_) {
+    // Firebase/FCM is best-effort — a failure must never block runApp().
+  }
+}
+
 void main() {
-  runZonedGuarded(() {
+  // Firebase.initializeApp (pigeon) reaches ServicesBinding before runApp —
+  // without this the zone guard swallows the error and the app stays black.
+  WidgetsFlutterBinding.ensureInitialized();
+  runZonedGuarded(() async {
+    await _initializeFirebase();
     ErrorReporter.init();
     // X-App-Version header + /latest?version= ke liye installed version.
     // Fail-soft: header missing = server allow karta hai (gate absent
@@ -76,6 +91,7 @@ class _ApnaShiftAppState extends State<ApnaShiftApp>
     AnnouncementStore.instance.startTicker();
     AnnouncementStore.instance.refresh();
     // App update: startup par ek check + pending aaye to dialog.
+    UpdateCheckService.instance.init();
     UpdateCheckService.instance.addListener(_maybePromptUpdate);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(UpdateCheckService.instance.checkNow());

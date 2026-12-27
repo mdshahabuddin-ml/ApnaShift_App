@@ -46,7 +46,11 @@ class _StaffLoginScreenState extends State<StaffLoginScreen> {
   static final _phoneRe = RegExp(r'^[6-9][0-9]{9}$');
 
   Future<void> _go() async {
-    final phone = _phone.text.trim();
+    String phone = _phone.text.trim();
+    // Normalize: strip non-digits, handle 91/0 prefixes.
+    phone = phone.replaceAll(RegExp(r'\D'), '');
+    if (phone.length == 12 && phone.startsWith('91')) phone = phone.substring(2);
+    if (phone.length == 11 && phone.startsWith('0')) phone = phone.substring(1);
     if (!_phoneRe.hasMatch(phone)) {
       setState(() => _error = _friendlyStaff('validation_failed'));
       return;
