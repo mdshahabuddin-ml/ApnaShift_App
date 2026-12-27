@@ -10,6 +10,18 @@ node_modules/
 # Scratch / dev leftovers — never commit.
 apnashift-backend/test_routes.js
 apnashift-backend/x.tablename*
+build_log.txt
+apk-build-error.log
+*.log
+*.apk
+*.aab
+
+# Agent / editor local config — never commit.
+.claude/
+
+# Windows junk
+Thumbs.db
+desktop.ini
 
 # Firebase/Google service-account keys — NEVER commit.
 *firebase-adminsdk*.json
