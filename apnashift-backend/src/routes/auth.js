@@ -1,5 +1,5 @@
 // User auth: register, login (user/driver/admin), me + self-service
-// password reset via zero-cost OTP (generate FREE, SMS paid — dev me console).
+// password reset via security questions or email link (NO OTP).
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { query } from '../db.js';
@@ -10,19 +10,25 @@ import {
   registerSchema,
   loginSchema,
   forgotPasswordSchema,
-  resetPasswordSchema,
+  resetViaQuestionsSchema,
+  resetViaEmailSchema,
+  updateEmailSchema,
   parseBody,
 } from '../validation/auth.js';
 import {
-  generateOtp,
-  hashOtp,
-  timingSafeEqualHex,
-  sendOtp,
-  shouldReturnDebugOtp,
-  OTP_TTL_MS,
-  OTP_MAX_ATTEMPTS,
-  OTP_MAX_PER_WINDOW,
-} from '../services/otp.js';
+  hashAnswer,
+  verifyAnswer,
+  questionText,
+} from '../services/securityQuestions.js';
+import {
+  generateResetToken,
+  hashResetToken,
+  buildResetUrl,
+  shouldReturnDebugLink,
+  sendPasswordResetEmail,
+  EMAIL_RESET_TTL_MS,
+  EMAIL_RESET_MAX_ATTEMPTS,
+} from '../services/email.js';
 import { requireAuth } from '../middleware/auth.js';
 import { authLimiter } from '../middleware/authLimiter.js';
 
@@ -42,6 +48,9 @@ function dummyCompare(password) {
 // password_hash never appears in responses.
 function publicUser(row, role) {
   const user = { id: row.id, name: row.name, phone: row.phone, role };
+  if (role === 'user') {
+    user.email = row.email ?? null;
+  }
   if (role === 'driver') {
     user.vehicle_type = VEHICLE_TO_API[row.vehicle_type] ?? row.vehicle_type;
     user.vehicle_number = row.vehicle_number;
@@ -56,10 +65,13 @@ function publicUser(row, role) {
   return user;
 }
 
-// POST /api/auth/register (user)
+// POST /api/auth/register (user) — optional email + 2 security questions.
 authRoutes.post('/register', authLimiter, async (req, res, next) => {
   try {
-    const { name, phone, password } = parseBody(registerSchema, req.body);
+    const { name, phone, password, email, security_questions } = parseBody(
+      registerSchema,
+      req.body,
+    );
 
     // Cross-table uniqueness: one number only once across users/drivers/admins.
     const existing = await query(
@@ -76,15 +88,30 @@ authRoutes.post('/register', authLimiter, async (req, res, next) => {
     let inserted;
     try {
       inserted = await query(
-        'INSERT INTO users (name, phone, password_hash) VALUES ($1, $2, $3) RETURNING id, name, phone',
-        [name, phone, passwordHash],
+        'INSERT INTO users (name, phone, password_hash, email) VALUES ($1, $2, $3, $4) RETURNING id, name, phone, email',
+        [name, phone, passwordHash, email ?? null],
       );
     } catch (err) {
-      // Race on concurrent requests: unique violation -> same 409.
+      // Race on concurrent requests / email already taken -> same 409 family.
       if (err.code === '23505') {
-        return res.status(409).json({ ok: false, error: 'phone_taken' });
+        return res.status(409).json({
+          ok: false,
+          error: err.message?.includes('email') ? 'email_taken' : 'phone_taken',
+        });
       }
       throw err;
+    }
+
+    // Security questions (optional but exactly 2 when present).
+    if (security_questions?.length === 2) {
+      for (let i = 0; i < 2; i++) {
+        const { question_key, answer } = security_questions[i];
+        const answerHash = await hashAnswer(answer, config.bcryptRounds);
+        await query(
+          'INSERT INTO account_security_questions (phone, position, question_key, answer_hash) VALUES ($1, $2, $3, $4)',
+          [phone, i, question_key, answerHash],
+        );
+      }
     }
 
     const user = publicUser(inserted.rows[0], 'user');
@@ -121,9 +148,10 @@ authRoutes.post('/login', authLimiter, async (req, res, next) => {
 
 // users -> drivers -> admins (parameterized, one at a time).
 async function findByPhone(phone) {
-  const inUsers = await query('SELECT id, name, phone, password_hash FROM users WHERE phone = $1', [
-    phone,
-  ]);
+  const inUsers = await query(
+    'SELECT id, name, phone, password_hash, email FROM users WHERE phone = $1',
+    [phone],
+  );
   if (inUsers.rowCount > 0) return { role: 'user', row: inUsers.rows[0] };
 
   const inDrivers = await query(
@@ -146,7 +174,7 @@ authRoutes.get('/me', requireAuth, async (req, res, next) => {
     const { id, role } = req.user;
     let result;
     if (role === 'user') {
-      result = await query('SELECT id, name, phone FROM users WHERE id = $1', [id]);
+      result = await query('SELECT id, name, phone, email FROM users WHERE id = $1', [id]);
     } else if (role === 'driver') {
       result = await query(
         'SELECT id, name, phone, vehicle_type, vehicle_number, is_verified, email, city, state, application_ref, upi_id FROM drivers WHERE id = $1',
@@ -166,121 +194,236 @@ authRoutes.get('/me', requireAuth, async (req, res, next) => {
   }
 });
 
-// POST /api/auth/forgot-password { phone } — zero-cost OTP.
-// Hamesha ok:true (phone hai ya nahi — enumeration nahi). OTP generate FREE,
-// bhejna dev me console (Rs 0), SMS provider lagne par SMS.
-// Per-phone throttle 3/15min (future SMS kharch bachane ke liye) + IP throttle authLimiter.
-authRoutes.post('/forgot-password', authLimiter, async (req, res, next) => {
+// PATCH /api/auth/me { email } — self-service email (optional recovery method).
+authRoutes.patch('/me', requireAuth, async (req, res, next) => {
   try {
-    const { phone } = parseBody(forgotPasswordSchema, req.body);
-
-    // Per-phone throttle — table na ho (purana DB, migrate baaki) to skip karke aage badho.
+    const { id, role } = req.user;
+    if (role !== 'user' && role !== 'driver') {
+      return res.status(403).json({ ok: false, error: 'forbidden' });
+    }
+    const { email } = parseBody(updateEmailSchema, req.body);
+    const table = role === 'user' ? 'users' : 'drivers';
     try {
-      const recent = await query(
-        `SELECT COUNT(*)::int AS c FROM password_reset_otps
-         WHERE phone = $1 AND created_at > now() - make_interval(secs => $2)`,
-        [phone, OTP_MAX_PER_WINDOW === 0 ? 0 : 900],
-      );
-      if ((recent.rows[0]?.c ?? 0) >= OTP_MAX_PER_WINDOW) {
-        return res.status(429).json({ ok: false, error: 'too_many_attempts' });
-      }
-    } catch {
-      // password_reset_otps table missing (migrate pending) — throttle skip.
-    }
-
-    // Sirf users/drivers self-reset (admins owner-flow se — par response same ok:true).
-    const inUsers = await query('SELECT id FROM users WHERE phone = $1', [phone]);
-    let accountTable = inUsers.rowCount > 0 ? 'users' : null;
-    if (!accountTable) {
-      const inDrivers = await query('SELECT id FROM drivers WHERE phone = $1', [phone]);
-      if (inDrivers.rowCount > 0) accountTable = 'drivers';
-    }
-    if (!accountTable) {
-      // Phone nahi mila — phir bhi ok:true (enumeration rokna). Thoda delay taaki timing se pata na chale.
-      await new Promise((r) => setTimeout(r, 150));
-      return res.json({ ok: true });
-    }
-
-    const otp = generateOtp();
-    const expiresAt = new Date(Date.now() + OTP_TTL_MS);
-    try {
-      await query(
-        'INSERT INTO password_reset_otps (phone, otp_hash, expires_at) VALUES ($1, $2, $3)',
-        [phone, hashOtp(otp), expiresAt.toISOString()],
-      );
+      await query(`UPDATE ${table} SET email = $1 WHERE id = $2`, [email, id]);
     } catch (err) {
-      // Table missing (migrate pending) — seedha error mat do, ok:true taaki purana flow na toote.
-      if (err?.code === '42P01') return res.json({ ok: true });
+      if (err.code === '23505') {
+        return res.status(409).json({ ok: false, error: 'email_taken' });
+      }
       throw err;
     }
-    // Best-effort send — fail ho to bhi OTP DB me hai, user retry kar sakta hai.
-    try {
-      await sendOtp(phone, otp);
-    } catch {
-      // ignore — console fallback already logged inside sendOtp
-    }
-    // Dev/test me frontend bina SMS ke test kar sake. Production me kabhi OTP wapas nahi.
-    if (shouldReturnDebugOtp()) {
-      return res.json({ ok: true, debug_otp: otp });
-    }
-    return res.json({ ok: true });
+    res.json({ ok: true, user: { email } });
   } catch (err) {
     next(err);
   }
 });
 
-// POST /api/auth/reset-password { phone, otp, new_password } — OTP verify + password badlo.
-// Galat/expire/missing sab par 400 invalid_otp (enumeration nahi). 5 galat try -> code dead.
-authRoutes.post('/reset-password', authLimiter, async (req, res, next) => {
+// POST /api/auth/reset-methods { phone } — which recovery methods exist.
+// Slight enumeration tradeoff (phone + has_* visible) — UX ke liye chunav
+// dikhana zaroori hai; email path phir bhi enumeration-safe rehta hai.
+authRoutes.post('/reset-methods', authLimiter, async (req, res, next) => {
   try {
-    const { phone, otp, new_password } = parseBody(resetPasswordSchema, req.body);
-
-    let row = null;
+    const { phone } = parseBody(forgotPasswordSchema.pick({ phone: true }), req.body);
+    let has_security_questions = false;
+    let email = null;
     try {
-      const found = await query(
-        `SELECT id, otp_hash, expires_at, attempts FROM password_reset_otps
-         WHERE phone = $1 AND expires_at > now()
-         ORDER BY created_at DESC LIMIT 1`,
+      const q = await query(
+        'SELECT COUNT(*)::int AS c FROM account_security_questions WHERE phone = $1',
         [phone],
       );
-      row = found.rows[0] ?? null;
+      has_security_questions = (q.rows[0]?.c ?? 0) >= 2;
     } catch (err) {
-      if (err?.code === '42P01') {
-        return res.status(503).json({ ok: false, error: 'otp_unavailable' });
+      if (err?.code !== '42P01') throw err;
+    }
+    const inUsers = await query('SELECT email FROM users WHERE phone = $1', [phone]);
+    email = inUsers.rowCount > 0 ? inUsers.rows[0].email : null;
+    if (!email) {
+      const inDrivers = await query('SELECT email FROM drivers WHERE phone = $1', [phone]);
+      email = inDrivers.rowCount > 0 ? inDrivers.rows[0].email : null;
+    }
+    let email_masked = null;
+    if (email) {
+      const [user, domain] = email.split('@');
+      const head = user.slice(0, 1);
+      email_masked = `${head}***@${domain}`;
+    }
+    return res.json({
+      ok: true,
+      has_security_questions,
+      has_email: !!email,
+      email_masked,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/auth/forgot-password { phone, method } — NO OTP.
+//   method=questions -> 200 { questions } ya 400 security_questions_not_set
+//   method=email     -> hamesha 204/200 ok:true (enumeration nahi); dev me
+//                       debug_reset_link/debug_reset_token bhi.
+authRoutes.post('/forgot-password', authLimiter, async (req, res, next) => {
+  try {
+    const { phone, method } = parseBody(forgotPasswordSchema, req.body);
+
+    if (method === 'questions') {
+      let found;
+      try {
+        found = await query(
+          'SELECT position, question_key FROM account_security_questions WHERE phone = $1 ORDER BY position',
+          [phone],
+        );
+      } catch (err) {
+        if (err?.code === '42P01') {
+          return res.status(503).json({ ok: false, error: 'reset_unavailable' });
+        }
+        throw err;
       }
-      throw err;
-    }
-    if (!row) {
-      return res.status(400).json({ ok: false, error: 'invalid_otp' });
-    }
-    if (row.attempts >= OTP_MAX_ATTEMPTS) {
-      await query('DELETE FROM password_reset_otps WHERE phone = $1', [phone]);
-      return res.status(400).json({ ok: false, error: 'invalid_otp' });
-    }
-    if (!timingSafeEqualHex(hashOtp(otp), row.otp_hash)) {
-      await query('UPDATE password_reset_otps SET attempts = attempts + 1 WHERE id = $1', [row.id]);
-      return res.status(400).json({ ok: false, error: 'invalid_otp' });
+      if (found.rowCount < 2) {
+        return res
+          .status(400)
+          .json({ ok: false, error: 'security_questions_not_set' });
+      }
+      return res.json({
+        ok: true,
+        method: 'questions',
+        questions: found.rows.map((r) => ({
+          key: r.question_key,
+          text: questionText(r.question_key),
+        })),
+      });
     }
 
-    // OTP sahi — kaunsi table me hai?
-    const inUsers = await query('SELECT id FROM users WHERE phone = $1', [phone]);
-    let accountTable = inUsers.rowCount > 0 ? 'users' : null;
-    if (!accountTable) {
-      const inDrivers = await query('SELECT id FROM drivers WHERE phone = $1', [phone]);
-      if (inDrivers.rowCount > 0) accountTable = 'drivers';
+    // method=email — users/drivers (admins owner-flow). Always ok:true.
+    const inUsers = await query('SELECT id, name, email FROM users WHERE phone = $1', [phone]);
+    let account = inUsers.rowCount > 0 ? inUsers.rows[0] : null;
+    if (!account) {
+      const inDrivers = await query('SELECT id, name, email FROM drivers WHERE phone = $1', [phone]);
+      if (inDrivers.rowCount > 0) account = inDrivers.rows[0];
     }
-    if (!accountTable) {
-      await query('DELETE FROM password_reset_otps WHERE phone = $1', [phone]);
-      return res.status(400).json({ ok: false, error: 'invalid_otp' });
+    if (!account?.email) {
+      // Phone/email nahi mila — phir bhi ok:true (enumeration rokna).
+      await new Promise((r) => setTimeout(r, 150));
+      return res.json({ ok: true, method: 'email' });
     }
-    const passwordHash = await bcrypt.hash(new_password, config.bcryptRounds);
-    // Table name allowlist se aata hai (users/drivers) — SQL injection nahi.
-    await query(`UPDATE ${accountTable} SET password_hash = $1 WHERE phone = $2`, [
-      passwordHash,
-      phone,
-    ]);
-    // Single-use: saare OTP khatm.
-    await query('DELETE FROM password_reset_otps WHERE phone = $1', [phone]);
+
+    const token = generateResetToken();
+    const expiresAt = new Date(Date.now() + EMAIL_RESET_TTL_MS);
+    try {
+      await query(
+        'INSERT INTO password_reset_tokens (phone, token_hash, expires_at) VALUES ($1, $2, $3)',
+        [phone, hashResetToken(token), expiresAt.toISOString()],
+      );
+    } catch (err) {
+      // Table missing (migrate pending) — purana flow na toote.
+      if (err?.code === '42P01') return res.json({ ok: true, method: 'email' });
+      throw err;
+    }
+    const resetUrl = buildResetUrl(token);
+    try {
+      await sendPasswordResetEmail({
+        email: account.email,
+        name: account.name,
+        resetUrl,
+      });
+    } catch {
+      // best-effort — token DB me hai, user retry kar sakta hai
+    }
+    if (shouldReturnDebugLink()) {
+      return res.json({
+        ok: true,
+        method: 'email',
+        debug_reset_token: token,
+        debug_reset_link: resetUrl,
+      });
+    }
+    return res.json({ ok: true, method: 'email' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/auth/reset-password — NO OTP. Body method se decide hota hai:
+//   { phone, method:'questions', answers:[a1,a2], new_password }
+//   { method:'email', token, new_password }
+async function applyNewPassword(phone, newPassword) {
+  const inUsers = await query('SELECT id FROM users WHERE phone = $1', [phone]);
+  let accountTable = inUsers.rowCount > 0 ? 'users' : null;
+  if (!accountTable) {
+    const inDrivers = await query('SELECT id FROM drivers WHERE phone = $1', [phone]);
+    if (inDrivers.rowCount > 0) accountTable = 'drivers';
+  }
+  if (!accountTable) return false;
+  const passwordHash = await bcrypt.hash(newPassword, config.bcryptRounds);
+  // Table name allowlist se aata hai (users/drivers) — SQL injection nahi.
+  await query(`UPDATE ${accountTable} SET password_hash = $1 WHERE phone = $2`, [
+    passwordHash,
+    phone,
+  ]);
+  return true;
+}
+
+authRoutes.post('/reset-password', authLimiter, async (req, res, next) => {
+  try {
+    const method = req.body?.method;
+    if (method === 'email') {
+      const { token, new_password } = parseBody(resetViaEmailSchema, req.body);
+      let row = null;
+      try {
+        const found = await query(
+          `SELECT id, phone, expires_at, attempts, used FROM password_reset_tokens
+           WHERE token_hash = $1`,
+          [hashResetToken(token)],
+        );
+        row = found.rows[0] ?? null;
+      } catch (err) {
+        if (err?.code === '42P01') {
+          return res.status(503).json({ ok: false, error: 'reset_unavailable' });
+        }
+        throw err;
+      }
+      if (!row || row.used) {
+        return res.status(400).json({ ok: false, error: 'invalid_reset_token' });
+      }
+      if (new Date(row.expires_at).getTime() <= Date.now()) {
+        return res.status(400).json({ ok: false, error: 'invalid_reset_token' });
+      }
+      if (row.attempts >= EMAIL_RESET_MAX_ATTEMPTS) {
+        await query('UPDATE password_reset_tokens SET used = 1 WHERE id = $1', [row.id]);
+        return res.status(400).json({ ok: false, error: 'invalid_reset_token' });
+      }
+      const okApply = await applyNewPassword(row.phone, new_password);
+      if (!okApply) {
+        await query('UPDATE password_reset_tokens SET attempts = attempts + 1 WHERE id = $1', [row.id]);
+        return res.status(400).json({ ok: false, error: 'invalid_reset_token' });
+      }
+      // Single-use.
+      await query('UPDATE password_reset_tokens SET used = 1 WHERE id = $1', [row.id]);
+      return res.json({ ok: true });
+    }
+
+    // method=questions (default path for legacy body without method -> 400)
+    const { phone, answers, new_password } = parseBody(resetViaQuestionsSchema, req.body);
+    const found = await query(
+      `SELECT position, question_key, answer_hash FROM account_security_questions
+       WHERE phone = $1 ORDER BY position`,
+      [phone],
+    );
+    if (found.rowCount < 2) {
+      return res.status(400).json({ ok: false, error: 'security_questions_not_set' });
+    }
+    let allMatch = true;
+    for (let i = 0; i < 2; i++) {
+      const row = found.rows[i];
+      const match = await verifyAnswer(answers[i] ?? '', row.answer_hash);
+      if (!match) allMatch = false;
+    }
+    if (!allMatch) {
+      return res.status(400).json({ ok: false, error: 'invalid_answers' });
+    }
+    const okApply = await applyNewPassword(phone, new_password);
+    if (!okApply) {
+      return res.status(400).json({ ok: false, error: 'invalid_answers' });
+    }
     return res.json({ ok: true });
   } catch (err) {
     next(err);

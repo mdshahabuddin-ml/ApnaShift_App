@@ -59,7 +59,13 @@ async function ensureMssqlSchema() {
                   AND OBJECT_ID('system_alerts', 'U') IS NOT NULL
                   AND EXISTS (SELECT 1 FROM sys.check_constraints
                                WHERE parent_object_id = OBJECT_ID('admin_settings')
-                                 AND definition LIKE '%pricing%')
+                               AND definition LIKE '%pricing%')
+                  AND OBJECT_ID('account_security_questions', 'U') IS NOT NULL
+                  AND OBJECT_ID('password_reset_tokens', 'U') IS NOT NULL
+                  AND COL_LENGTH('users', 'email') IS NOT NULL
+                  AND OBJECT_ID('rides', 'U') IS NOT NULL
+                  AND OBJECT_ID('driver_presence', 'U') IS NOT NULL
+                  AND OBJECT_ID('ride_offers', 'U') IS NOT NULL
                  THEN 1 ELSE 0 END AS sentinel`,
   );
   if (Number(probe.recordset[0].n) >= 20 && Number(probe.recordset[0].sentinel) === 1) {
@@ -272,6 +278,7 @@ export async function truncateAll(client) {
     'audit_logs', 'pricing_history', 'idempotency_keys', 'enterprise_inquiries',
     'driver_locations', 'payments', 'payment_adjustments', 'settlements',
     'settlement_period_items', 'settlement_periods', 'password_reset_otps',
+    'password_reset_tokens', 'account_security_questions',
     'driver_declines', 'wa_conversations', 'notifications', 'device_tokens',
     'announcements', 'announcement_push_log',
     'app_releases', 'app_release_push_log',
@@ -285,6 +292,8 @@ export async function truncateAll(client) {
     'admin_audit_logs', 'notification_templates',
     // Monitoring dashboard (db/mssql/016, db/migrations/029).
     'error_catalog', 'activity_logs', 'system_alerts',
+    // Phase 2 rides (db/mssql/018).
+    'ride_offers', 'rides', 'driver_presence',
   ];
   // CI runs vitest against PG where db/mssql/005 was never applied — only
   // TRUNCATE tables that actually exist on this engine (both support

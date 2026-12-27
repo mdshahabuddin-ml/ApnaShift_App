@@ -43,6 +43,7 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         phone: { type: string }
+        email: { type: string, nullable: true, description: 'Optional — password-reset recovery' }
         role: { type: string, enum: [user, driver, admin] }
     Booking:
       type: object
@@ -125,7 +126,7 @@ paths:
                   db: { type: string, example: up }
   /api/auth/register:
     post:
-      summary: Register user
+      summary: Register user (optional email + 2 security questions for password recovery)
       security: []
       requestBody:
         required: true
@@ -138,6 +139,18 @@ paths:
                 name: { type: string, example: Rahul Sharma }
                 phone: { type: string, example: '98765 43210' }
                 password: { type: string, minLength: 8, example: password123 }
+                email: { type: string, maxLength: 120, example: rahul@example.com, description: Optional — enables email password-reset link }
+                security_questions:
+                  type: array
+                  minItems: 2
+                  maxItems: 2
+                  description: Optional — two preset questions; enables security-question reset
+                  items:
+                    type: object
+                    required: [question_key, answer]
+                    properties:
+                      question_key: { type: string, enum: [first_school, birth_city, pet_name, mother_maiden, first_job] }
+                      answer: { type: string, minLength: 1, maxLength: 120 }
       responses:
         '201':
           description: Created
@@ -149,7 +162,7 @@ paths:
                   ok: { type: boolean, example: true }
                   token: { type: string }
                   user: { $ref: '#/components/schemas/PublicUser' }
-        '409': { description: Phone taken (phone_taken), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: Phone taken (phone_taken) or email taken (email_taken), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/auth/login:
     post:
       summary: Login (user/driver/admin by phone)
@@ -189,9 +202,36 @@ paths:
                 properties:
                   ok: { type: boolean, example: true }
                   user: { $ref: '#/components/schemas/PublicUser' }
-  /api/auth/forgot-password:
+    patch:
+      summary: Update own profile — set/change email (password recovery)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, maxLength: 120, example: rahul@example.com }
+      responses:
+        '200':
+          description: Email updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  user:
+                    type: object
+                    properties:
+                      email: { type: string, example: rahul@example.com }
+        '401': { description: unauthorized }
+        '409': { description: email_taken }
+        '429': { description: too_many_attempts }
+  /api/auth/reset-methods:
     post:
-      summary: Request password-reset OTP (zero-cost dev mode, always ok:true)
+      summary: List available password-recovery methods for a phone (no OTP)
       security: []
       requestBody:
         required: true
@@ -204,18 +244,20 @@ paths:
                 phone: { type: string, example: '9876543210' }
       responses:
         '200':
-          description: OK always (enumeration-safe). Dev/test returns debug_otp when OTP_DEV_RETURN=1 or non-production.
+          description: OK (always 200 for existing or unknown phone — enumeration-safe)
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   ok: { type: boolean, example: true }
-                  debug_otp: { type: string, example: '123456' }
-        '429': { description: too_many_attempts (3 OTPs/15min per phone or IP limit) }
-  /api/auth/reset-password:
+                  has_security_questions: { type: boolean, example: true }
+                  has_email: { type: boolean, example: true }
+                  email_masked: { type: string, example: 'j***@e***.com' }
+        '429': { description: too_many_attempts (rate limit per IP) }
+  /api/auth/forgot-password:
     post:
-      summary: Verify OTP + set new password (users/drivers)
+      summary: Start password reset — returns questions, or sends email reset link (no OTP)
       security: []
       requestBody:
         required: true
@@ -223,14 +265,56 @@ paths:
           application/json:
             schema:
               type: object
-              required: [phone, otp, new_password]
+              required: [phone, method]
               properties:
                 phone: { type: string, example: '9876543210' }
-                otp: { type: string, example: '123456' }
-                new_password: { type: string, minLength: 8, example: newpass123 }
+                method: { type: string, enum: [questions, email], example: questions }
+      responses:
+        '200':
+          description: OK. method=questions → question list; method=email → always ok (dev returns debug_reset_token/debug_reset_link when EMAIL_DEV_RETURN=1 or non-production)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  questions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key: { type: string, example: first_school }
+                        text: { type: string, example: What was the name of your first school? }
+                  debug_reset_token: { type: string, example: 'eyJhbGciOi...' }
+                  debug_reset_link: { type: string, example: 'https://example.com/reset-password.html?token=...' }
+        '400': { description: validation_failed or no_recovery_method }
+        '429': { description: too_many_attempts }
+  /api/auth/reset-password:
+    post:
+      summary: Complete password reset via security answers or email token (users/drivers)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, method, new_password]
+              properties:
+                phone: { type: string, example: '9876543210' }
+                method: { type: string, enum: [questions, email], example: questions }
+                answers:
+                  type: array
+                  items: { type: string }
+                  description: Required when method=questions — two answers in question order
+                  example: [delhi public school, blue]
+                token:
+                  type: string
+                  description: Required when method=email — single-use token from reset link (30 min, 5 attempts)
       responses:
         '200': { description: Password changed }
-        '400': { description: invalid_otp (wrong/expired/used) or validation_failed }
+        '400': { description: invalid_answers, invalid_token, or validation_failed }
+        '429': { description: too_many_attempts }
   /api/drivers/register:
     post:
       summary: Register driver (starts unverified)

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../auth/driver_session.dart';
 import '../settings/app_settings.dart';
+import '../util/user_error.dart';
 import '../widgets/app_scaffold.dart';
 import 'legal_screen.dart';
 
@@ -212,11 +213,12 @@ class _DriverRegisterScreenState extends State<DriverRegisterScreen> {
       case 'too_many_attempts':
         return 'Too many attempts — try again in 15 minutes.';
       case 'network_error':
-        return 'Unable to connect to the server.';
+        return networkErrorMessage();
       case 'api_base_url_missing':
-        return 'API URL is not set — run with flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000 (emulator) or http://<laptop-LAN-IP>:3000 (phone).';
+        return apiBaseUrlMissingMessage();
       default:
-        return 'Registration failed ($code). Try again.';
+        return unknownErrorMessage(code,
+            fallback: 'Registration failed. Check the details and try again.');
     }
   }
 

@@ -86,9 +86,17 @@ class Session extends ChangeNotifier {
       {required String name,
       required String phone,
       required String password,
+      String? email,
+      List<Map<String, String>>? securityQuestions,
       bool persist = true}) async {
     try {
-      final r = await auth.register(name: name, phone: phone, password: password);
+      final r = await auth.register(
+        name: name,
+        phone: phone,
+        password: password,
+        email: email,
+        securityQuestions: securityQuestions,
+      );
       api.setToken(r.token);
       if (persist) {
         await _store.write(r.token);
@@ -119,5 +127,15 @@ class Session extends ChangeNotifier {
     await _store.delete();
     user = null;
     if (!silent) notifyListeners();
+  }
+
+  /// Re-fetch /me (e.g. after PATCH email) and notify listeners.
+  Future<void> refreshUser() async {
+    try {
+      user = await auth.me();
+      notifyListeners();
+    } catch (_) {
+      // keep stale user — network blip shouldn't log out
+    }
   }
 }

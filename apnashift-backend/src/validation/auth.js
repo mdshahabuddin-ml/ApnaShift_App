@@ -2,6 +2,7 @@
 // (use parseBody's return value, not the raw body).
 import { z } from 'zod';
 import { normalizePhone, PHONE_RE } from '../utils/phone.js';
+import { QUESTION_BY_KEY } from '../services/securityQuestions.js';
 
 // API boundary: snake_case. Display form goes to DB (schema CHECK).
 export const VEHICLE_TO_DB = {
@@ -31,10 +32,49 @@ const passwordField = z
   .min(8, 'Password must be at least 8 characters.')
   .max(128, 'Password must be no more than 128 characters.');
 
+const emailField = z.preprocess(
+  emptyToUndef,
+  z
+    .string({ required_error: 'Enter a valid email address.' })
+    .trim()
+    .toLowerCase()
+    .max(120, 'Email must be no more than 120 characters.')
+    .email('Enter a valid email address.')
+    .optional(),
+);
+
+// Security question at register: preset key + answer (2-100 chars).
+// Exactly 2 required when the array is present (array optional for
+// backward compat — purane clients bina ke register kar sakte hain).
+const securityQuestionEntry = z.object({
+  question_key: z
+    .string({ required_error: 'Select a security question.' })
+    .trim()
+    .refine((v) => v in QUESTION_BY_KEY, {
+      message: 'Choose a question from the list.',
+    }),
+  answer: z
+    .string({ required_error: 'Enter the answer.' })
+    .trim()
+    .min(2, 'Answer must be at least 2 characters.')
+    .max(100, 'Answer must be no more than 100 characters.'),
+});
+
 export const registerSchema = z.object({
   name: nameField,
   phone: phoneField,
   password: passwordField,
+  email: emailField,
+  security_questions: z.preprocess(
+    emptyToUndef,
+    z
+      .array(securityQuestionEntry)
+      .length(2, 'Choose exactly 2 security questions.')
+      .refine((arr) => new Set(arr.map((q) => q.question_key)).size === 2, {
+        message: 'Pick 2 different security questions.',
+      })
+      .optional(),
+  ),
 });
 
 export const loginSchema = z.object({
@@ -186,20 +226,51 @@ function checkDateKind(kind, s) {
 
 export const adminLoginSchema = loginSchema;
 
-// Self-service password reset (zero-cost OTP).
-// forgot: sirf phone — hamesha ok:true (enumeration rokne ke liye).
+// Self-service password reset — NO OTP (security questions + email link).
+// forgot: phone + method. Questions path returns the 2 question texts
+// (400 security_questions_not_set agar set nahi). Email path hamesha
+// ok:true (enumeration rokne ke liye) — link tabhi banta hai jab email ho.
 export const forgotPasswordSchema = z.object({
   phone: phoneField,
+  method: z.enum(['questions', 'email'], {
+    errorMap: () => ({ message: 'method must be questions or email.' }),
+  }),
 });
 
-// reset: phone + 6-digit OTP + naya password (min 8, admin-reset jaisa).
-export const resetPasswordSchema = z.object({
+// reset via security questions: phone + 2 answers + naya password.
+export const resetViaQuestionsSchema = z.object({
   phone: phoneField,
-  otp: z
-    .string({ required_error: 'Enter the OTP.' })
-    .trim()
-    .regex(/^\d{6}$/, { message: 'OTP must be a 6-digit number.' }),
+  method: z.literal('questions'),
+  answers: z
+    .array(
+      z
+        .string({ required_error: 'Enter the answer.' })
+        .trim()
+        .min(1, 'Enter the answer.')
+        .max(100, 'Answer must be no more than 100 characters.'),
+    )
+    .length(2, 'Answer both security questions.'),
   new_password: passwordField,
+});
+
+// reset via email link: single-use token + naya password.
+export const resetViaEmailSchema = z.object({
+  method: z.literal('email'),
+  token: z
+    .string({ required_error: 'Reset link is invalid or expired.' })
+    .trim()
+    .regex(/^[a-f0-9]{64}$/, { message: 'Reset link is invalid or expired.' }),
+  new_password: passwordField,
+});
+
+// PATCH /api/auth/me — self-service email (optional; uniqueness DB par).
+export const updateEmailSchema = z.object({
+  email: z
+    .string({ required_error: 'Enter a valid email address.' })
+    .trim()
+    .toLowerCase()
+    .max(120, 'Email must be no more than 120 characters.')
+    .email('Enter a valid email address.'),
 });
 
 // PATCH /api/driver/profile — driver khud apna UPI ID jod/badalkar sakta hai

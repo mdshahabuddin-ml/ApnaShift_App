@@ -6,6 +6,7 @@ import '../api/bookings_api.dart';
 import '../auth/session.dart';
 import '../models/booking.dart';
 import '../settings/app_settings.dart';
+import '../util/user_error.dart';
 import '../widgets/app_scaffold.dart';
 import 'booking_detail_screen.dart';
 import 'tracking_screen.dart';
@@ -187,12 +188,13 @@ class _BookingsScreenState extends State<BookingsScreen> {
               ? 'Maintenance in progress — $m'
               : 'Maintenance in progress — bookings will resume shortly.';
         case 'api_base_url_missing':
-          return 'API URL is not set — run with flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000 (emulator) or http://<laptop-LAN-IP>:3000 (phone).';
+          return apiBaseUrlMissingMessage();
         default:
-          return 'Bookings could not be loaded (${e.code}). Pull to refresh.';
+          return unknownErrorMessage(e.code,
+              fallback: 'Bookings could not be loaded. Pull to refresh.');
       }
     }
-    return 'Unable to connect to the server. Check your network and the server, then pull to refresh.';
+    return networkErrorMessage();
   }
 
   Widget _pill(String s) {
