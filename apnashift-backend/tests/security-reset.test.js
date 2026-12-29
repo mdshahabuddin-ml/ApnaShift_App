@@ -101,6 +101,32 @@ describeDb('security-question + email password reset (DB)', () => {
     expect(login.status).toBe(200);
   });
 
+  it('questions reset lockout: 5 wrong answers -> 429 too_many_attempts', async () => {
+    const phone = nextPhone();
+    expect((await registerWithRecovery(phone)).status).toBe(201);
+
+    for (let i = 0; i < 5; i++) {
+      const wrong = await request(app).post('/api/auth/reset-password').send({
+        phone,
+        method: 'questions',
+        answers: ['nope', 'wrong'],
+        new_password: 'newpass123',
+      });
+      expect(wrong.status).toBe(400);
+      expect(wrong.body.error).toBe('invalid_answers');
+    }
+
+    // Locked: even CORRECT answers are refused until the window passes.
+    const locked = await request(app).post('/api/auth/reset-password').send({
+      phone,
+      method: 'questions',
+      answers: ['ST. MARY   high', 'indore'],
+      new_password: 'newpass123',
+    });
+    expect(locked.status).toBe(429);
+    expect(locked.body.error).toBe('too_many_attempts');
+  });
+
   it('questions not set -> 400 security_questions_not_set', async () => {
     const phone = nextPhone();
     await request(app)
