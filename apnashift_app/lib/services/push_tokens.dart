@@ -32,15 +32,15 @@ class PushTokens {
       final fcm = FirebaseMessaging.instance;
       final token = await fcm.getToken();
       if (token == null) {
-        debugPrint('[PushTokens] FCM token not available, skipping registration');
+        if (kDebugMode) debugPrint('[PushTokens] FCM token not available, skipping registration');
         return;
       }
 
       await api.post('/api/notifications/device-tokens',
           body: {'platform': 'android', 'token': token});
-      debugPrint('[PushTokens] FCM token registered: ${token.substring(0, 20)}...');
+      if (kDebugMode) debugPrint('[PushTokens] FCM token registered: ${token.substring(0, 20)}...');
     } catch (e) {
-      debugPrint('[PushTokens] Registration failed: $e');
+      if (kDebugMode) debugPrint('[PushTokens] Registration failed: $e');
       // Best-effort — never blocks login/booking flows
     }
   }
@@ -54,9 +54,9 @@ class PushTokens {
 
       await api.delete('/api/notifications/device-tokens',
           body: {'token': token});
-      debugPrint('[PushTokens] FCM token unregistered');
+      if (kDebugMode) debugPrint('[PushTokens] FCM token unregistered');
     } catch (e) {
-      debugPrint('[PushTokens] Unregister failed: $e');
+      if (kDebugMode) debugPrint('[PushTokens] Unregister failed: $e');
       // Best-effort
     }
   }

@@ -25,6 +25,10 @@ class CreateBookingScreen extends StatefulWidget {
   const CreateBookingScreen(
       {super.key, required this.session, required this.settings});
 
+  // PIN Code fallback: 6-digit Indian PIN, pehla digit 1-9. Widget class par
+  // public (D3 tests isse directly exercise karte hain); State use karta hai.
+  static final RegExp kPinRe = RegExp(r'^[1-9][0-9]{5}$');
+
   @override
   State<CreateBookingScreen> createState() => _CreateBookingScreenState();
 }
@@ -46,7 +50,6 @@ class _CreateBookingScreenState extends State<CreateBookingScreen> {
   final _dropPin = TextEditingController();
   bool _pinMode = false;
   bool _mapFailed = false;
-  static final RegExp kPinRe = RegExp(r'^[1-9][0-9]{5}$');
   // Items to Shift (mandatory): common catalog + custom, qty 0..20.
   static const List<String> kCatalog = [
     'Bed',
@@ -312,10 +315,10 @@ class _CreateBookingScreenState extends State<CreateBookingScreen> {
       return 'Drop address must be no more than 300 characters.';
     }
     if (_pinMode) {
-      if (!kPinRe.hasMatch(_pickupPin.text.trim())) {
+      if (!CreateBookingScreen.kPinRe.hasMatch(_pickupPin.text.trim())) {
         return 'Pickup PIN is invalid — enter a 6-digit Indian PIN (starting with 1-9).';
       }
-      if (!kPinRe.hasMatch(_dropPin.text.trim())) {
+      if (!CreateBookingScreen.kPinRe.hasMatch(_dropPin.text.trim())) {
         return 'Drop PIN is invalid — enter a 6-digit Indian PIN (starting with 1-9).';
       }
     }

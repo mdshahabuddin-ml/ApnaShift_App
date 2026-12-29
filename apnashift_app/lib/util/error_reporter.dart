@@ -54,7 +54,7 @@ class ErrorReporter {
       while (files.length > 40) {
         await files.removeAt(0).delete();
       }
-      debugPrint('error-report saved: $ts-$kind');
+      if (kDebugMode) debugPrint('error-report saved: $ts-$kind');
     } catch (_) {
       // Reporter khud kabhi crash nahi karega.
     }
