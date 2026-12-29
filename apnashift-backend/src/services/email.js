@@ -26,7 +26,10 @@ export function buildResetUrl(token) {
 }
 
 // Production me kabhi debug link wapas nahi (OTP_DEV_RETURN pattern).
+// Prod check PEHLE — EMAIL_DEV_RETURN=1 ka override bhi prod me kaam nahi
+// karega (review M6).
 export function shouldReturnDebugLink() {
+  if (config.env === 'production') return false;
   if (process.env.EMAIL_DEV_RETURN === '1') return true;
   if (process.env.EMAIL_DEV_RETURN === '0') return false;
   return config.env !== 'production';

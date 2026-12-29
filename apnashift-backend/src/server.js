@@ -1,7 +1,7 @@
 // Entry point: listen + graceful shutdown only. No business logic here.
 import { app } from './app.js';
 import { config } from './config.js';
-import { pool } from './db.js';
+import { pool, query } from './db.js';
 import { startAnnouncementTicker } from './services/announcements.js';
 import { startReleaseTicker } from './services/appUpdates.js';
 import { startMonitoringTicker } from './services/monitoringTicker.js';
@@ -15,6 +15,24 @@ if (!config.jwtSecret) {
 if (config.jwtSecret.length < 32) {
   console.error('[server] JWT_SECRET bahut chhota hai (min 32 chars) — lamba random secret rakho.');
   process.exit(1);
+}
+// Production hard-fails (review Wave 1):
+// - OTP_PEPPER required — pepper must never fall back to JWT_SECRET (M5).
+// - RBAC tables must exist — requirePermission() fails closed without them
+//   (permissions.js), but refusing to boot is louder than a later 403 (H1).
+if (config.env === 'production') {
+  if (!process.env.OTP_PEPPER) {
+    console.error('[server] OTP_PEPPER missing (production) — .env me random secret daal kar dobara start karo.');
+    process.exit(1);
+  }
+  try {
+    await query('SELECT 1 FROM admin_role_members WHERE 1 = 0');
+  } catch (err) {
+    console.error(
+      `[server] RBAC table check fail (code ${err?.code ?? '?'}) — db/mssql/013 ya DB connectivity check karo. Production start nahi hogi.`,
+    );
+    process.exit(1);
+  }
 }
 
 // Host explicitly 0.0.0.0 — LAN/physical-device testing ke liye zaroori

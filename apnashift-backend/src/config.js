@@ -74,3 +74,15 @@ if (config.env !== 'test') {
     console.warn('[config] JWT_SECRET khaali hai — auth routes start nahi honge. .env me lamba random secret rakho.');
   }
 }
+
+// CORS prod guard (review M1): '*' ya unset par prod start hi mat ho —
+// wildcard origin har website ko API access deta hai. Dev/test unaffected.
+if (config.env === 'production') {
+  const origins = (process.env.CORS_ORIGIN ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (origins.length === 0 || origins.includes('*')) {
+    throw new Error("CORS_ORIGIN production me explicit origin chahiye ('*' allowed nahi).");
+  }
+}

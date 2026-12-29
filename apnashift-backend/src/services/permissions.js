@@ -4,10 +4,14 @@
 // Enforcement is OPT-IN: a super_admin bypasses; a tier admin with NO role
 // memberships keeps full legacy access (existing behaviour unchanged); the
 // moment roles are granted, only the union of their permissions passes.
-// Tables are MSSQL-only — reads degrade (empty / allow-all) on CI's PG.
+// Tables are MSSQL-only — non-prod reads degrade (empty / allow-all) on
+// CI's PG; PRODUCTION fails CLOSED (deny — review H1; server.js also
+// asserts the tables exist at boot).
 import { query, pool } from '../db.js';
+import { config } from '../config.js';
 
 const MISSING_TABLE = '42P01'; // pg undefined_table; mssql/db.js maps 208 -> 42P01.
+let missingTablesWarned = false;
 
 function isMissingTable(err) {
   return err?.code === MISSING_TABLE || Number(err?.code) === 208;
@@ -53,7 +57,18 @@ export async function adminHasPermission(adminId, permission) {
     if (Number(row.roles) === 0) return true;
     return Number(row.grants) > 0;
   } catch (err) {
-    if (isMissingTable(err)) return true;
+    if (isMissingTable(err)) {
+      // Missing RBAC tables must never silently become allow-all in prod.
+      if (config.env === 'production') {
+        console.error('[rbac] admin_role tables missing — DENY (fail-closed). db/mssql/013 chalao.');
+        return false;
+      }
+      if (!missingTablesWarned) {
+        missingTablesWarned = true;
+        console.warn('[rbac] admin_role tables missing — legacy allow-all fallback (non-prod only).');
+      }
+      return true;
+    }
     throw err;
   }
 }

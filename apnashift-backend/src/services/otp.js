@@ -148,7 +148,10 @@ async function sendViaMsg91(phone, otp, fetchFn) {
 
 // Test/dev me frontend bina SMS ke OTP dekh sake — sirf tab jab
 // OTP_DEV_RETURN=1 ya NODE_ENV != production. Production me kabhi nahi.
+// Prod check PEHLE — OTP_DEV_RETURN=1 ka override bhi prod me kaam nahi
+// karega (review M6).
 export function shouldReturnDebugOtp() {
+  if (config.env === 'production') return false;
   if (process.env.OTP_DEV_RETURN === '1') return true;
   if (process.env.OTP_DEV_RETURN === '0') return false;
   return config.env !== 'production';

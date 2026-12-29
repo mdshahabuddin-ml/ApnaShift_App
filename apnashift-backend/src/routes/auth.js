@@ -45,6 +45,13 @@ function dummyCompare(password) {
   return dummyHashPromise.then((hash) => bcrypt.compare(password, hash));
 }
 
+// Security-question reset: per-phone attempt lockout (in-memory — same
+// single-instance model as the rate limiter). 5 wrong answers -> 15 min
+// lock, success clears the counter (review H3).
+const QUEST_RESET_MAX_FAILS = 5;
+const QUEST_RESET_LOCK_MS = 15 * 60 * 1000;
+const questionResetFails = new Map();
+
 // password_hash never appears in responses.
 function publicUser(row, role) {
   const user = { id: row.id, name: row.name, phone: row.phone, role };
@@ -137,7 +144,8 @@ authRoutes.post('/login', authLimiter, async (req, res, next) => {
       return res.status(401).json({ ok: false, error: GENERIC_LOGIN_ERROR });
     }
 
-    // TODO(otp): phone_verified check goes here (see TODO above).
+    // phone_verified gate deferred (review M4, decided 2026-12-29):
+    // legacy accounts ka data audit kiye bina lockout risk nahi lena.
     const user = publicUser(found.row, found.role);
     const token = signToken({ id: user.id, role: found.role });
     res.json({ ok: true, token, user });
@@ -403,6 +411,13 @@ authRoutes.post('/reset-password', authLimiter, async (req, res, next) => {
 
     // method=questions (default path for legacy body without method -> 400)
     const { phone, answers, new_password } = parseBody(resetViaQuestionsSchema, req.body);
+    const lock = questionResetFails.get(phone);
+    if (lock?.lockUntil > Date.now()) {
+      return res.status(429).json({ ok: false, error: 'too_many_attempts' });
+    }
+    if (lock && lock.lockUntil > 0) {
+      questionResetFails.delete(phone); // lock expired — fresh window
+    }
     const found = await query(
       `SELECT position, question_key, answer_hash FROM account_security_questions
        WHERE phone = $1 ORDER BY position`,
@@ -418,8 +433,18 @@ authRoutes.post('/reset-password', authLimiter, async (req, res, next) => {
       if (!match) allMatch = false;
     }
     if (!allMatch) {
+      const entry = questionResetFails.get(phone) ?? { fails: 0, lockUntil: 0 };
+      entry.fails += 1;
+      if (entry.fails >= QUEST_RESET_MAX_FAILS) {
+        entry.lockUntil = Date.now() + QUEST_RESET_LOCK_MS;
+        console.warn(
+          `[auth] security-question reset lock: phone ending ${phone.slice(-4)} (${QUEST_RESET_LOCK_MS / 60000} min)`,
+        );
+      }
+      questionResetFails.set(phone, entry);
       return res.status(400).json({ ok: false, error: 'invalid_answers' });
     }
+    questionResetFails.delete(phone); // correct answers — counter clear
     const okApply = await applyNewPassword(phone, new_password);
     if (!okApply) {
       return res.status(400).json({ ok: false, error: 'invalid_answers' });

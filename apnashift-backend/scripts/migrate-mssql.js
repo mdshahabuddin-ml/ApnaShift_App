@@ -24,8 +24,8 @@ function mssqlConfig() {
     database: process.env.MSSQL_DATABASE ?? 'ApnaShift',
     options: {
       instanceName: port ? undefined : instance || undefined,
-      encrypt: (process.env.MSSQL_ENCRYPT ?? 'false') === 'true',
-      trustServerCertificate: (process.env.MSSQL_TRUST_CERT ?? 'true') === 'true',
+      encrypt: (process.env.MSSQL_ENCRYPT ?? 'true') === 'true',
+      trustServerCertificate: (process.env.MSSQL_TRUST_CERT ?? 'false') === 'true',
       connectTimeout: process.env.MSSQL_CONNECT_TIMEOUT
         ? Number(process.env.MSSQL_CONNECT_TIMEOUT)
         : 10000,
