@@ -8,23 +8,23 @@ export { parseAuthBody as parseBody, parseQuery };
 
 // YYYY-MM-DD Monday (service re-checks Monday-ness -> 400 invalid_week).
 const weekStartField = z
-  .string({ required_error: 'Enter week_start (YYYY-MM-DD, Monday).' })
+  .string({ error: (iss) => iss.input === undefined ? 'Enter week_start (YYYY-MM-DD, Monday).' : undefined })
   .regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'week_start must be in YYYY-MM-DD format.' });
 
 const amountRs = z
-  .number({ invalid_type_error: 'amount must be a number.' })
+  .number({ error: (iss) => iss.input === undefined ? undefined : 'amount must be a number.' })
   .positive('amount must be greater than 0.')
   .max(10000000, 'amount is too high.');
 
 export const periodGenerateSchema = z.object({
-  driver_id: z.string().uuid('driver_id must be a UUID.').optional(),
+  driver_id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'driver_id must be a UUID.').optional(),
   week_start: weekStartField.optional(),
 });
 
 export const periodPaySchema = z.object({
   amount_rs: amountRs,
   method: z.enum(['cash', 'bank_transfer', 'upi'], {
-    errorMap: () => ({ message: 'method must be cash, bank_transfer, or upi.' }),
+    message: 'method must be cash, bank_transfer, or upi.',
   }),
   reference_no: z
     .string()
@@ -48,7 +48,7 @@ export const periodDisputeSchema = z.object({
 });
 
 export const periodListSchema = z.object({
-  driver_id: z.string().uuid('driver_id must be a UUID.').optional(),
+  driver_id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'driver_id must be a UUID.').optional(),
   status: z.enum(['DUE', 'PARTIALLY_PAID', 'PAID', 'OVERDUE', 'DISPUTED']).optional(),
   week_start: weekStartField.optional(),
   page: z.coerce.number().int().min(1).default(1),

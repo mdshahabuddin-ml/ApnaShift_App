@@ -11,7 +11,7 @@ export const RULE_SCOPES = ['platform', 'vehicle_type', 'driver'];
 export const API_VEHICLES = ['pickup', 'mini_truck', 'mini_tractor'];
 
 const pctField = z
-  .number({ invalid_type_error: 'commission_pct must be a number (0-100).' })
+  .number({ error: (iss) => iss.input === undefined ? undefined : 'commission_pct must be a number (0-100).' })
   .min(0, 'commission_pct must be at least 0.')
   .max(100, 'commission_pct must be no more than 100.')
   .refine((v) => Math.round(v * 100) === v * 100, {
@@ -20,24 +20,22 @@ const pctField = z
 
 const ruleShape = {
   name: z
-    .string({ required_error: 'Enter a rule name.' })
+    .string({ error: (iss) => iss.input === undefined ? 'Enter a rule name.' : undefined })
     .trim()
     .min(2, 'name must be at least 2 characters.')
     .max(120, 'name must be no more than 120 characters.'),
   scope: z.enum(RULE_SCOPES, {
-    errorMap: () => ({ message: 'scope must be platform, vehicle_type, or driver.' }),
+    message: 'scope must be platform, vehicle_type, or driver.',
   }),
   vehicle_type: z
     .enum(API_VEHICLES, {
-      errorMap: () => ({
-        message: 'vehicle_type must be pickup, mini_truck, or mini_tractor.',
-      }),
+      message: 'vehicle_type must be pickup, mini_truck, or mini_tractor.',
     })
     .optional(),
-  driver_id: z.string().uuid('driver_id must be a UUID.').optional(),
+  driver_id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'driver_id must be a UUID.').optional(),
   commission_pct: pctField,
   priority: z
-    .number({ invalid_type_error: 'priority must be an integer (0-1000).' })
+    .number({ error: (iss) => iss.input === undefined ? undefined : 'priority must be an integer (0-1000).' })
     .int('priority must be an integer.')
     .min(0, 'priority must be at least 0.')
     .max(1000, 'priority must be no more than 1000.')
@@ -53,7 +51,7 @@ const ruleShape = {
     .optional(),
   status: z
     .enum(['active', 'inactive'], {
-      errorMap: () => ({ message: 'status must be active or inactive.' }),
+      message: 'status must be active or inactive.',
     })
     .optional()
     .default('active'),
@@ -97,42 +95,36 @@ export const ruleUpdateSchema = z.object(ruleShape).partial().superRefine(window
 
 export const ruleListQuerySchema = z.object({
   status: z.enum(['active', 'inactive', 'expired'], {
-    errorMap: () => ({ message: 'status must be active, inactive, or expired.' }),
+    message: 'status must be active, inactive, or expired.',
   }).optional(),
   scope: z.enum(RULE_SCOPES, {
-    errorMap: () => ({ message: 'scope must be platform, vehicle_type, or driver.' }),
+    message: 'scope must be platform, vehicle_type, or driver.',
   }).optional(),
   vehicle_type: z
     .enum(API_VEHICLES, {
-      errorMap: () => ({
-        message: 'vehicle_type must be pickup, mini_truck, or mini_tractor.',
-      }),
+      message: 'vehicle_type must be pickup, mini_truck, or mini_tractor.',
     })
     .optional(),
-  driver_id: z.string().uuid('driver_id must be a UUID.').optional(),
+  driver_id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'driver_id must be a UUID.').optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 
 export const resolveQuerySchema = z.object({
-  driver_id: z.string().uuid('driver_id must be a UUID.').optional(),
+  driver_id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'driver_id must be a UUID.').optional(),
   vehicle_type: z
     .enum(API_VEHICLES, {
-      errorMap: () => ({
-        message: 'vehicle_type must be pickup, mini_truck, or mini_tractor.',
-      }),
+      message: 'vehicle_type must be pickup, mini_truck, or mini_tractor.',
     })
     .optional(),
 });
 
 export const previewSchema = z.object({
   rule: ruleCreateSchema,
-  driver_id: z.string().uuid('driver_id must be a UUID.').optional(),
+  driver_id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'driver_id must be a UUID.').optional(),
   vehicle_type: z
     .enum(API_VEHICLES, {
-      errorMap: () => ({
-        message: 'vehicle_type must be pickup, mini_truck, or mini_tractor.',
-      }),
+      message: 'vehicle_type must be pickup, mini_truck, or mini_tractor.',
     })
     .optional(),
 });
@@ -146,10 +138,7 @@ export const profileListQuerySchema = z.object({
 // a real pct REQUIRES a reason — it explains why this driver differs.
 export const profileUpdateSchema = z
   .object({
-    commission_pct: z.number({
-      required_error: 'Enter commission_pct (0-100) or null to clear.',
-      invalid_type_error: 'commission_pct must be a number or null.',
-    }).nullable(),
+    commission_pct: z.number({ error: (iss) => iss.input === undefined ? 'Enter commission_pct (0-100) or null to clear.' : 'commission_pct must be a number or null.' }).nullable(),
     reason: z
       .string()
       .trim()

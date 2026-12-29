@@ -10,18 +10,18 @@ export const PAYOUT_METHODS = ['upi', 'bank_transfer', 'cash'];
 
 export const payoutCalculateSchema = z.object({
   driver_id: z
-    .string({ required_error: 'Enter driver_id.' })
-    .uuid('driver_id must be a valid UUID.'),
+    .string({ error: (iss) => iss.input === undefined ? 'Enter driver_id.' : undefined })
+    .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'driver_id must be a valid UUID.'),
   amount_rs: z
-    .number({ invalid_type_error: 'amount_rs must be a number.' })
+    .number({ error: (iss) => iss.input === undefined ? undefined : 'amount_rs must be a number.' })
     .positive('amount_rs must be greater than 0.')
     .max(10000000, 'amount_rs must be no more than 10,000,000.')
     .optional(),
   method: z.enum(PAYOUT_METHODS, {
-    errorMap: () => ({ message: 'method must be upi, bank_transfer, or cash.' }),
+    message: 'method must be upi, bank_transfer, or cash.',
   }).optional(),
   reference_no: z
-    .string({ invalid_type_error: 'reference_no must be a string.' })
+    .string({ error: (iss) => iss.input === undefined ? undefined : 'reference_no must be a string.' })
     .trim()
     .min(2, 'reference_no must be at least 2 characters.')
     .max(100, 'reference_no must be no more than 100 characters.')
@@ -48,15 +48,15 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, {
 // otherwise it is kept as an external (statement-only) line.
 const reconRowShape = z
   .object({
-    payment_id: z.string().uuid('payment_id must be a UUID.').optional(),
+    payment_id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'payment_id must be a UUID.').optional(),
     reference: z
-      .string({ invalid_type_error: 'reference must be a string.' })
+      .string({ error: (iss) => iss.input === undefined ? undefined : 'reference must be a string.' })
       .trim()
       .min(1, 'reference must be at least 1 character.')
       .max(100, 'reference must be no more than 100 characters.')
       .optional(),
     amount_rs: z
-      .number({ invalid_type_error: 'amount_rs must be a number.' })
+      .number({ error: (iss) => iss.input === undefined ? undefined : 'amount_rs must be a number.' })
       .positive('amount_rs must be greater than 0.')
       .max(100000000, 'amount_rs must be no more than 100,000,000.'),
   })
@@ -73,23 +73,21 @@ const reconRowShape = z
 export const reconCreateSchema = z
   .object({
     source: z.enum(RECON_SOURCES, {
-      errorMap: () => ({
-        message: 'source must be manual, bank_statement, upi_statement, or gateway_report.',
-      }),
+      message: 'source must be manual, bank_statement, upi_statement, or gateway_report.',
     }),
     period_start: isoDate,
     period_end: isoDate,
     payment_method: z.enum(['cash', 'online', 'upi'], {
-      errorMap: () => ({ message: 'payment_method must be cash, online, or upi.' }),
+      message: 'payment_method must be cash, online, or upi.',
     }).optional(),
     tolerance_paise: z
-      .number({ invalid_type_error: 'tolerance_paise must be a number.' })
+      .number({ error: (iss) => iss.input === undefined ? undefined : 'tolerance_paise must be a number.' })
       .int('tolerance_paise must be an integer.')
       .min(0, 'tolerance_paise must be at least 0.')
       .max(10000000, 'tolerance_paise must be no more than 10,000,000.')
       .optional(),
     notes: z
-      .string({ invalid_type_error: 'notes must be a string.' })
+      .string({ error: (iss) => iss.input === undefined ? undefined : 'notes must be a string.' })
       .trim()
       .max(1000, 'notes must be no more than 1000 characters.')
       .optional(),
@@ -111,14 +109,10 @@ export const reconCreateSchema = z
 
 export const reconListQuerySchema = z.object({
   status: z.enum(RECON_STATUSES, {
-    errorMap: () => ({
-      message: 'status must be open, in_review, matched, discrepancy, or closed.',
-    }),
+    message: 'status must be open, in_review, matched, discrepancy, or closed.',
   }).optional(),
   source: z.enum(RECON_SOURCES, {
-    errorMap: () => ({
-      message: 'source must be manual, bank_statement, upi_statement, or gateway_report.',
-    }),
+    message: 'source must be manual, bank_statement, upi_statement, or gateway_report.',
   }).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -126,10 +120,7 @@ export const reconListQuerySchema = z.object({
 
 export const reconItemsQuerySchema = z.object({
   status: z.enum(RECON_ITEM_STATUSES, {
-    errorMap: () => ({
-      message:
-        'status must be matched, unmatched, missing_in_actual, missing_in_expected, or resolved.',
-    }),
+    message: 'status must be matched, unmatched, missing_in_actual, missing_in_expected, or resolved.',
   }).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -137,7 +128,7 @@ export const reconItemsQuerySchema = z.object({
 
 export const reconCloseSchema = z.object({
   notes: z
-    .string({ invalid_type_error: 'notes must be a string.' })
+    .string({ error: (iss) => iss.input === undefined ? undefined : 'notes must be a string.' })
     .trim()
     .max(1000, 'notes must be no more than 1000 characters.')
     .optional(),
@@ -145,7 +136,7 @@ export const reconCloseSchema = z.object({
 
 export const reconItemResolveSchema = z.object({
   notes: z
-    .string({ required_error: 'Enter a resolution note.' })
+    .string({ error: (iss) => iss.input === undefined ? 'Enter a resolution note.' : undefined })
     .trim()
     .min(3, 'notes must be at least 3 characters.')
     .max(500, 'notes must be no more than 500 characters.'),
@@ -160,10 +151,10 @@ export const reportQuerySchema = z
   .object({
     from: isoDate.optional(),
     to: isoDate.optional(),
-    driver_id: z.string().uuid('driver_id must be a UUID.').optional(),
-    payment_id: z.string().uuid('payment_id must be a UUID.').optional(),
+    driver_id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'driver_id must be a UUID.').optional(),
+    payment_id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'payment_id must be a UUID.').optional(),
     payment_method: z.enum(['cash', 'online', 'upi'], {
-      errorMap: () => ({ message: 'payment_method must be cash, online, or upi.' }),
+      message: 'payment_method must be cash, online, or upi.',
     }).optional(),
   })
   .superRefine((v, ctx) => {
@@ -179,18 +170,18 @@ export const reportQuerySchema = z
 // ------------------------------------------------------------------- RBAC
 
 const permissionKey = z
-  .string({ invalid_type_error: 'permission keys must be strings.' })
+  .string({ error: (iss) => iss.input === undefined ? undefined : 'permission keys must be strings.' })
   .min(2, 'permission keys must be at least 2 characters.')
   .max(80, 'permission keys must be no more than 80 characters.');
 
 export const roleCreateSchema = z.object({
   name: z
-    .string({ invalid_type_error: 'name must be a string.' })
+    .string({ error: (iss) => iss.input === undefined ? undefined : 'name must be a string.' })
     .regex(/^[a-z][a-z0-9_]*$/, 'name must be snake_case (lowercase letters, digits, underscores).')
     .min(2, 'name must be at least 2 characters.')
     .max(40, 'name must be no more than 40 characters.'),
   description: z
-    .string({ invalid_type_error: 'description must be a string.' })
+    .string({ error: (iss) => iss.input === undefined ? undefined : 'description must be a string.' })
     .trim()
     .max(300, 'description must be no more than 300 characters.')
     .optional(),
@@ -203,7 +194,7 @@ export const roleCreateSchema = z.object({
 export const roleUpdateSchema = z
   .object({
     description: z
-      .string({ invalid_type_error: 'description must be a string.' })
+      .string({ error: (iss) => iss.input === undefined ? undefined : 'description must be a string.' })
       .trim()
       .max(300, 'description must be no more than 300 characters.')
       .optional(),
@@ -217,14 +208,16 @@ export const roleUpdateSchema = z
   });
 
 export const memberGrantSchema = z.object({
-  admin_id: z.string().uuid('admin_id must be a UUID.'),
+  admin_id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'admin_id must be a UUID.'),
 });
 
 // Settings center: the typed value itself is validated by encodeSetting
 // (type/range/enum per SETTING_DEFS) — this schema only guarantees the key
 // exists so a missing body yields encodeSetting's value_required 400.
 export const settingsPutSchema = z.object({
-  value: z.unknown(),
+  // optional: zod v4 requires unknown/any keys to be present; encodeSetting
+  // owns the missing-value check (value_required).
+  value: z.unknown().optional(),
 });
 
 // ----------------------------------------------------------------- Phase K
@@ -247,14 +240,14 @@ export const templateListQuerySchema = z.object({
 export const templatePutSchema = z.object({
   channel: z.enum(TEMPLATE_CHANNELS).default('push'),
   title: z
-    .string({ invalid_type_error: 'title must be a string.' })
+    .string({ error: (iss) => iss.input === undefined ? undefined : 'title must be a string.' })
     .trim()
     .min(1, 'title must not be empty when provided.')
     .max(200, 'title must be no more than 200 characters.')
     .nullable()
     .optional(),
   body: z
-    .string({ invalid_type_error: 'body must be a string.' })
+    .string({ error: (iss) => iss.input === undefined ? undefined : 'body must be a string.' })
     .min(2, 'body must be at least 2 characters.')
     .max(2000, 'body must be no more than 2000 characters.'),
   locale: z.enum(TEMPLATE_LOCALES).default('en'),
@@ -270,7 +263,7 @@ export const templatePreviewSchema = z.object({
     .nullable()
     .optional(),
   body: z
-    .string({ invalid_type_error: 'body must be a string.' })
+    .string({ error: (iss) => iss.input === undefined ? undefined : 'body must be a string.' })
     .min(2, 'body must be at least 2 characters.')
     .max(2000, 'body must be no more than 2000 characters.'),
   vars: z

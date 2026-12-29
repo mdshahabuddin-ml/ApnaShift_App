@@ -7,7 +7,7 @@ const isoDate = z.string().datetime({ message: 'date must be in ISO format.' });
 
 export const adminDriversQuerySchema = z.object({
   status: z.enum(['pending', 'verified', 'review'], {
-    errorMap: () => ({ message: 'status must be pending, verified, or review.' }),
+    message: 'status must be pending, verified, or review.',
   }).default('pending'),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -15,14 +15,14 @@ export const adminDriversQuerySchema = z.object({
 
 export const passwordResetSchema = z.object({
   new_password: z
-    .string({ required_error: 'Enter a new password.' })
+    .string({ error: (iss) => iss.input === undefined ? 'Enter a new password.' : undefined })
     .min(8, 'Password must be at least 8 characters.')
     .max(128, 'Password must be no more than 128 characters.'),
 });
 
 export const driverRejectSchema = z.object({
   reason: z
-    .string({ required_error: 'Enter a reason for rejection.' })
+    .string({ error: (iss) => iss.input === undefined ? 'Enter a reason for rejection.' : undefined })
     .trim()
     .min(3, 'Reason must be at least 3 characters.')
     .max(500, 'Reason must be no more than 500 characters.'),
@@ -30,11 +30,11 @@ export const driverRejectSchema = z.object({
 
 export const adminBookingsQuerySchema = z.object({
   status: z.enum(BOOKING_STATUS, {
-    errorMap: () => ({ message: 'status must be a valid booking status.' }),
+    message: 'status must be a valid booking status.',
   }).optional(),
   disputed: z.preprocess(
     (v) => (v === 'true' ? true : v === 'false' ? false : v),
-    z.boolean({ invalid_type_error: 'disputed must be true or false.' }).optional(),
+    z.boolean({ error: (iss) => iss.input === undefined ? undefined : 'disputed must be true or false.' }).optional(),
   ),
   from: isoDate.optional(),
   to: isoDate.optional(),
@@ -44,15 +44,15 @@ export const adminBookingsQuerySchema = z.object({
 });
 
 export const bookingAssignSchema = z.object({
-  driver_id: z.string({ required_error: 'Enter driver_id.' }).uuid('driver_id must be a UUID.'),
+  driver_id: z.string({ error: (iss) => iss.input === undefined ? 'Enter driver_id.' : undefined }).regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'driver_id must be a UUID.'),
 });
 
-const rateField = z.number({ invalid_type_error: 'rate must be a number.' }).min(0, 'rate must be at least 0.');
+const rateField = z.number({ error: (iss) => iss.input === undefined ? undefined : 'rate must be a number.' }).min(0, 'rate must be at least 0.');
 
 export const pricingUpdateSchema = z
   .object({
     vehicle_type: z.enum(['pickup', 'mini_truck', 'mini_tractor'], {
-      errorMap: () => ({ message: 'vehicle_type must be pickup, mini_truck, or mini_tractor.' }),
+      message: 'vehicle_type must be pickup, mini_truck, or mini_tractor.',
     }),
     base_rs: rateField.optional(),
     per_km_rs: rateField.optional(),
@@ -66,7 +66,7 @@ export const pricingUpdateSchema = z
     weight_500_plus: rateField.optional(),
     // Per-vehicle commission % (snapshot into bookings at creation).
     commission_pct: z
-      .number({ invalid_type_error: 'commission_pct must be a number (0-100).' })
+      .number({ error: (iss) => iss.input === undefined ? undefined : 'commission_pct must be a number (0-100).' })
       .min(0, 'commission_pct must be at least 0.')
       .max(100, 'commission_pct must be no more than 100.')
       .refine((v) => Math.round(v * 100) === v * 100, {
@@ -128,7 +128,7 @@ export const reportsSummaryQuerySchema = z
     to: reportDateInput('to', true),
     group_by: z
       .enum(['day', 'week', 'month'], {
-        errorMap: () => ({ message: 'group_by must be day, week, or month.' }),
+        message: 'group_by must be day, week, or month.',
       })
       .default('day'),
   })

@@ -22,7 +22,7 @@ export const notificationStreamQuerySchema = z.object({
 // never logged (suffix only in mince-level logs, never in responses).
 export const deviceTokenSchema = z.object({
   platform: z.enum(['android', 'ios', 'web'], {
-    errorMap: () => ({ message: 'platform must be android, ios, or web.' }),
+    message: 'platform must be android, ios, or web.',
   }),
   token: z
     .string()

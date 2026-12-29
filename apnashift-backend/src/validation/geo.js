@@ -8,13 +8,13 @@ export { parseBookingQuery as parseQuery };
 
 const latField = z
   .coerce
-  .number({ invalid_type_error: 'lat number ho (-90 se 90).' })
+  .number({ error: (iss) => iss.input === undefined ? undefined : 'lat number ho (-90 se 90).' })
   .min(-90)
   .max(90);
 
 const lngField = z
   .coerce
-  .number({ invalid_type_error: 'lng number ho (-180 se 180).' })
+  .number({ error: (iss) => iss.input === undefined ? undefined : 'lng number ho (-180 se 180).' })
   .min(-180)
   .max(180);
 

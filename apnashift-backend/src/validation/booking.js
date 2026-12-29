@@ -5,18 +5,18 @@ import { parseBody as parseAuthBody } from './auth.js';
 export { parseAuthBody as parseBody };
 
 const latField = z
-  .number({ invalid_type_error: 'lat must be a number (-90 to 90).' })
+  .number({ error: (iss) => iss.input === undefined ? undefined : 'lat must be a number (-90 to 90).' })
   .min(-90, 'lat must be between -90 and 90.')
   .max(90, 'lat must be between -90 and 90.');
 
 const lngField = z
-  .number({ invalid_type_error: 'lng must be a number (-180 to 180).' })
+  .number({ error: (iss) => iss.input === undefined ? undefined : 'lng must be a number (-180 to 180).' })
   .min(-180, 'lng must be between -180 and 180.')
   .max(180, 'lng must be between -180 and 180.');
 
 const addressPointSchema = z.object({
   address: z
-    .string({ required_error: 'Enter the address.' })
+    .string({ error: (iss) => iss.input === undefined ? 'Enter the address.' : undefined })
     .trim()
     .min(3, 'Address must be at least 3 characters.')
     .max(300, 'Address must be no more than 300 characters.'),
@@ -28,35 +28,35 @@ const addressPointSchema = z.object({
 // so old clients keep working — server fills chhota/0/1/false).
 const vehicleSizeTierField = z
   .enum(['chhota', 'bada'], {
-    errorMap: () => ({ message: 'vehicle_size_tier must be chhota or bada.' }),
+    message: 'vehicle_size_tier must be chhota or bada.',
   })
   .default('chhota');
 const goodsWeightField = z
-  .number({ invalid_type_error: 'goods_weight_kg must be a number (kg).' })
+  .number({ error: (iss) => iss.input === undefined ? undefined : 'goods_weight_kg must be a number (kg).' })
   .min(0, 'goods_weight_kg must be at least 0.')
   .max(5000, 'goods_weight_kg must be no more than 5000 kg.')
   .default(0);
 const itemCountField = z
-  .number({ invalid_type_error: 'item_count must be a number.' })
+  .number({ error: (iss) => iss.input === undefined ? undefined : 'item_count must be a number.' })
   .int('item_count must be a whole number.')
   .min(1, 'item_count must be at least 1.')
   .max(100, 'item_count must be no more than 100.')
   .default(1);
 const bulkyField = z
-  .boolean({ invalid_type_error: 'has_bulky_item must be true or false.' })
+  .boolean({ error: (iss) => iss.input === undefined ? undefined : 'has_bulky_item must be true or false.' })
   .default(false);
 
 // Pricing engine v3 inputs (helpers + other disclosed charges). All optional
 // with zero/false defaults so existing web/Flutter clients are unaffected.
 const intField = (name, max) =>
   z
-    .number({ invalid_type_error: `${name} must be a number.` })
+    .number({ error: (iss) => iss.input === undefined ? undefined : `${name} must be a number.` })
     .int(`${name} must be a whole number.`)
     .min(0, `${name} must be at least 0.`)
     .max(max, `${name} must be no more than ${max}.`)
     .default(0);
 const flagField = (name) =>
-  z.boolean({ invalid_type_error: `${name} must be true or false.` }).default(false);
+  z.boolean({ error: (iss) => iss.input === undefined ? undefined : `${name} must be true or false.` }).default(false);
 
 export const pricingExtrasShape = {
   helper_count: intField('helper_count', 10),
@@ -92,9 +92,9 @@ export const estimateSchema = z.object({
   pickup: z.object({ lat: latField, lng: lngField }),
   drop: z.object({ lat: latField, lng: lngField }),
   vehicle_type: z.enum(['pickup', 'mini_truck', 'mini_tractor'], {
-    errorMap: () => ({ message: 'vehicle_type must be pickup, mini_truck, or mini_tractor.' }),
+    message: 'vehicle_type must be pickup, mini_truck, or mini_tractor.',
   }),
-  helper_needed: z.boolean({ invalid_type_error: 'helper_needed must be true or false.' }).default(false),
+  helper_needed: z.boolean({ error: (iss) => iss.input === undefined ? undefined : 'helper_needed must be true or false.' }).default(false),
   vehicle_size_tier: vehicleSizeTierField,
   goods_weight_kg: goodsWeightField,
   item_count: itemCountField,
@@ -106,9 +106,9 @@ export const bookingCreateSchema = z.object({
   pickup: addressPointSchema,
   drop: addressPointSchema,
   vehicle_type: z.enum(['pickup', 'mini_truck', 'mini_tractor'], {
-    errorMap: () => ({ message: 'vehicle_type must be pickup, mini_truck, or mini_tractor.' }),
+    message: 'vehicle_type must be pickup, mini_truck, or mini_tractor.',
   }),
-  helper_needed: z.boolean({ invalid_type_error: 'helper_needed must be true or false.' }).default(false),
+  helper_needed: z.boolean({ error: (iss) => iss.input === undefined ? undefined : 'helper_needed must be true or false.' }).default(false),
   vehicle_size_tier: vehicleSizeTierField,
   goods_weight_kg: goodsWeightField,
   item_count: itemCountField,
@@ -118,17 +118,13 @@ export const bookingCreateSchema = z.object({
   // removed from enum so it can never be submitted (backend also rejects).
   payment_method: z
     .enum(['cash', 'upi'], {
-      errorMap: () => ({ message: 'payment_method must be cash or upi.' }),
+      message: 'payment_method must be cash or upi.',
     })
     .default('upi'),
   // Items to Shift mandatory: kam se kam ek item + quantity (e.g. "2x Bed, 1x Sofa").
   // Frontend/Flutter serialize karte hain; backend sirf non-empty + length check karta hai.
   item_description: z
-    .string({
-      required_error:
-        'Add at least one item to Items to Shift (e.g. 1 Bed, 2 Boxes) — with quantity.',
-      invalid_type_error: 'item_description must be a string.',
-    })
+    .string({ error: (iss) => iss.input === undefined ? 'Add at least one item to Items to Shift (e.g. 1 Bed, 2 Boxes) — with quantity.' : 'item_description must be a string.' })
     .trim()
     .min(3, 'Add at least one item to Items to Shift (e.g. 1 Bed, 2 Boxes) — with quantity.')
     .max(500, 'Item description must be no more than 500 characters.'),
@@ -146,7 +142,7 @@ export const bookingCreateSchema = z.object({
 
 export const driverStatusSchema = z.object({
   status: z.enum(['arrived', 'in_transit', 'delivered'], {
-    errorMap: () => ({ message: 'status must be arrived, in_transit, or delivered.' }),
+    message: 'status must be arrived, in_transit, or delivered.',
   }),
   // Delivery verification code (customer sees it in-app during in_transit).
   // Required when the booking has a live OTP; ignored for other statuses.
@@ -170,13 +166,13 @@ export const CANCEL_REASONS = [
 
 export const cancelSchema = z.object({
   reason: z.enum(CANCEL_REASONS, {
-    errorMap: () => ({ message: 'Select a cancellation reason (wrong_pickup, wrong_drop, wrong_vehicle, changed_plan, duplicate, driver_issue, other).' }),
+    message: 'Select a cancellation reason (wrong_pickup, wrong_drop, wrong_vehicle, changed_plan, duplicate, driver_issue, other).',
   }),
 });
 
 export const ratingSchema = z.object({
   stars: z
-    .number({ invalid_type_error: 'stars must be a number between 1 and 5.' })
+    .number({ error: (iss) => iss.input === undefined ? undefined : 'stars must be a number between 1 and 5.' })
     .int('stars must be a whole number (1-5).')
     .min(1, 'stars must be at least 1.')
     .max(5, 'stars must be at most 5.'),
@@ -197,7 +193,7 @@ export const paginationSchema = z.object({
 // Sirf flag hai; commission auto-change nahi hota.
 export const disputeSchema = z.object({
   reason: z
-    .string({ required_error: 'Enter a reason for the dispute.' })
+    .string({ error: (iss) => iss.input === undefined ? 'Enter a reason for the dispute.' : undefined })
     .trim()
     .min(3, 'Reason must be at least 3 characters.')
     .max(500, 'Reason must be no more than 500 characters.'),
