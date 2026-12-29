@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<script src="api-config.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Super Admin | ApnaShift</title>
 <meta name="description" content="ApnaShift Super Admin monitoring and management panel.">
@@ -579,7 +580,7 @@ dialog menu{display:flex;gap:10px;justify-content:flex-end;padding:0;margin:14px
 <script>
 (function(){
 "use strict";
-var API=(window.location.hostname==="localhost"||window.location.hostname==="127.0.0.1"||window.location.protocol==="file:")?"http://localhost:3000":"https://apnashiftapp-production.up.railway.app";
+var API=window.API_BASE_URL;
 var TOKEN_KEY="apnashift_admin_token";
 function token(){try{return localStorage.getItem(TOKEN_KEY);}catch(e){return null;}}
 function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}

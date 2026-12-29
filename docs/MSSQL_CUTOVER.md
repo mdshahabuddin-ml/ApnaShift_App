@@ -1,5 +1,12 @@
 # MSSQL Cutover Runbook (Step E — NOT YET APPROVED)
 
+> **SUPERSEDED (2026-12 · Wave 3 / D4):** Ye runbook HISTORICAL hai — cutover
+> ho chuka, MSSQL hi production engine hai (AGENTS.md standing rule:
+> `LAPTOP-0KTPRBS3\SQLEXPRESS01` / `ApnaShiftDB`). Yahan ke Railway-Postgres
+> commands, `push = CI + staging + production` steps aur `_*.mjs` scratch-script
+> references aaj apply **nahi** hote (`DEPLOY_DISABLED=true`; scratch scripts
+> delete ho chuke). Sirf reference/audit ke liye rakha gaya.
+
 Status: **PREPARED, NOT EXECUTED.** Every command here is read-only or listed
 for execution only after explicit approval. Railway PostgreSQL remains
 production until Phase 4 is approved and green.

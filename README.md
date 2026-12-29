@@ -1,46 +1,86 @@
 # ApnaShift_APP
 
 On-demand shifting (Pickup, Mini Truck, Mini Tractor) — one city MVP.
-`apnashift-backend/` (Express + Postgres, frontend ko `public/` se serve karta hai),
-`apnashift-frontend/` (source pages), `apnashift-waitlist/` (alag static page).
+
+**Engine: Microsoft SQL Server only** (local `LAPTOP-0KTPRBS3\SQLEXPRESS01`;
+AGENTS.md standing rule — koi naya PostgreSQL path nahi). Express app dual-engine
+code rakhta hai (`DB_DRIVER=mssql|pg`) sirf legacy/CI parity ke liye.
+
+## Module map (7 modules + docs)
+
+| Dir | Kya hai |
+|---|---|
+| `apnashift-backend/` | Express API + `public/` (deployed frontend mirror) + `db/` (schema, migrations, `mssql/` batches) |
+| `apnashift-frontend/` | Frontend source pages — `public/` ka **byte-identical mirror** (CI dono directions check karta hai) |
+| `apnashift-waitlist/` | Standalone waitlist page + Apps Script `Code.gs` |
+| `apnashift-rides/` | Phase-2 rides module — **FROZEN** (decision D1: integrate/archive baad me; CI me nahi, vulns known) |
+| `apnashift_app/` | Flutter customer/driver app (D3: test expansion Wave 4 me planned) |
+| `super-admin-module/` | Read-only Super Admin router (`backend/`) + UI (`frontend/`) — repo-root par, Docker image me bhi COPY hota hai; UI ki **3 copies byte-identical** honi chahiye (CI check) |
+| `docs/` | Historical decision docs — banners dekho (MSSQL_CUTOVER, D1_HOST_OPTIONS superseded hain) |
 
 > App-level API docs: `apnashift-backend/docs/API.md` + `apnashift-backend/openapi.yaml`.
-> Ye README repo + **CI/CD pipeline** ke liye hai.
+> Ye README repo + **CI/CD pipeline** ke liye hai. Project audit/backlog:
+> `06_PROJECT_REVIEW.md` (security-fix workspace, Dec 2026).
 
 ## CI/CD pipeline (`.github/workflows/ci-cd.yml`)
 
 ```
-GitHub push (main)
-  -> lint (npm run lint)
-  -> tests (vitest, real Postgres 15 service)
-  -> build (public/ mirror check + docker build)
+GitHub push/PR (main)
+  -> lint (eslint + non-blocking npm audit)
+  -> tests          (vitest vs real Postgres 15 service, parallel)
+  -> tests-mssql    (vitest vs REAL SQL Server 2022 service — mandated engine)
+  -> build (mirror check BOTH directions + super-admin 3-copy + docker build)
   -> [STAGING]  migrate -> railway up -> /health + /ready -> smoke FULL
   -> [PROD]     migrate -> railway up -> /health + /ready -> smoke HEALTH-ONLY
   -> fail? -> rollback instructions (manual redeploy, DB touch nahi)
 ```
+
+**Deploy reality (Dec 2026):** Railway wind-down deadline (≈Oct 31 2026) paar
+ho chuka — repo variable `DEPLOY_DISABLED=true` hai, isliye deploy/verify/smoke
+jobs **skip** hote hain; lint/tests/build aage badhte hain. Railway services
+wapis lana ho to variable `false` karo (dashboard → Settings → Actions →
+Variables) — pehle Railway config (root directory + Dockerfile path) verify karo.
 
 Har job fail hone par `::error::CI FAIL/SMOKE FAIL/DEPLOY RUKA...` message aata hai —
 log me seedha pata chalta hai kaunsa gate toota aur local me kaise reproduce karein.
 
 | Job | Kya karta hai | Fail par |
 |---|---|---|
-| `lint` | `npm run lint` | Push aage nahi badhta |
-| `test` | Test DB migrate + `vitest run` (mssql excluded — neeche note) | Push aage nahi badhta |
-| `build` | `public/` mirror sync check + `docker build` | Push aage nahi badhta |
-| `deploy-staging` | Staging DB migrate (additive) + `railway up` (staging env) | Prod ko haath nahi lagta |
-| `verify-staging` | 5 min tak `/api/health` + `/api/ready` (`"db":"up"`) | Prod deploy NAHI hota |
-| `smoke-staging` | Admin banakar **FULL E2E** (neeche) | Prod deploy NAHI hota |
-| `deploy-production` | Sirf `main` + staging-green ke baad; prod migrate + `railway up` | — |
-| `verify-production` | `/health` + `/ready` + smoke **HEALTH-ONLY** (koi test data nahi) | Rollback instructions |
+| `lint` | `npm run lint` + non-blocking `npm audit --omit=dev --audit-level=high` | Push aage nahi badhta |
+| `test` | Test DB migrate (PG) + `vitest run` (`tests/mssql.test.js` excluded — uska engine job hai) | Push aage nahi badhta |
+| `test-mssql` | SQL Server 2022 service → `db:migrate:mssql` → **poori vitest suite** (mssql tests included) | Push aage nahi badhta (required-check promotion stable hone par) |
+| `build` | Mirror sync check (frontend↔public dono directions + super-admin 3-copy) + `docker build` (context = repo root) | Push aage nahi badhta |
+| `deploy-staging` | Staging DB migrate (additive) + `railway up` (staging env) — *abhi skip* | Prod ko haath nahi lagta |
+| `verify-staging` | 5 min tak `/api/health` + `/api/ready` (`"db":"up"`) — *abhi skip* | Prod deploy NAHI hota |
+| `smoke-staging` | Admin banakar **FULL E2E** — *abhi skip* | Prod deploy NAHI hota |
+| `deploy-production` | Sirf `main` + staging-green ke baad — *abhi skip* | — |
+| `verify-production` | `/health` + `/ready` + smoke **HEALTH-ONLY** — *abhi skip* | Rollback instructions |
 | `rollback-note` | `failure()` par manual rollback steps print karta hai | — |
+
+Required checks (ruleset): `CI FAIL? -> lint`, `CI FAIL? -> tests`,
+`CI FAIL? -> build` + gitleaks secret scan. Merge `main` par PR se hi hota hai.
 
 **Tests map (requirement coverage):** health+ready `tests/health.test.js`,
 auth `tests/auth.test.js`, booking `tests/bookings.test.js`,
 driver assignment `tests/booking-dispatch.test.js`,
 location posts `tests/tracking.test.js`, live tracking `tests/booking-tracking.test.js`,
-enterprise `tests/enterprise.test.js`, DB connectivity `/api/ready` + `tests/audit*.test.js`.
-`tests/mssql.test.js` CI me excluded hai — usko real SQL Server chahiye jo
-GitHub runners par nahi hota (known env gap, app code se unrelated).
+enterprise `tests/enterprise.test.js`, security reset+lockout
+`tests/security-reset.test.js`, RBAC `tests/rbac*.test.js`,
+regression journeys `regression/` (19 tests), DB connectivity `/api/ready` +
+`tests/audit*.test.js`. `tests/mssql.test.js` ka live part **`tests-mssql` job**
+me real SQL Server par chalta hai (Wave 2 H6).
+
+## Security posture (Dec 2026)
+
+- Dependency remediation (PR #7), gitleaks secret-scan CI (PR #8),
+  security code fixes H1–H3/M1/M4–M6 (PR #9), CI-truth H4–H6/M15/M16 +
+  hygiene (PR #10, Wave 3).
+- Push protection + secret scanning GitHub par ON; ruleset `main` par required
+  checks ke bina merge nahi hota; workflow token `permissions: contents: read`.
+- Production deploy disabled (`DEPLOY_DISABLED=true`) — koi Railway/DB
+  production change CI se kabhi nahi hota.
+- Migrations additive-only (`IF NOT EXISTS` / `ADD COLUMN IF EXISTS`) — kabhi
+  DROP/TRUNCATE/DELETE nahi.
 
 ## GitHub Secrets (repo Settings -> Secrets and variables -> Actions)
 
@@ -51,14 +91,14 @@ GitHub runners par nahi hota (known env gap, app code se unrelated).
 | `RAILWAY_PROJECT_ID` | Railway project id |
 | `RAILWAY_STAGING_SERVICE_ID` | Staging backend service id |
 | `RAILWAY_PRODUCTION_SERVICE_ID` | Production backend service id |
-| `STAGING_DATABASE_URL` | **Legacy — ab CI use nahi karta**: migrate/create-admin ab `railway run` se Railway Postgres service sehi URL lete hain |
-| `PRODUCTION_DATABASE_URL` | **Legacy — ab CI use nahi karta**: same, `railway run` se |
+| `STAGING_DATABASE_URL` | Staging Postgres host:port (sirf migrate + admin:create steps) |
+| `PRODUCTION_DATABASE_URL` | **Legacy — ab CI use nahi karta** |
 | `STAGING_BASE_URL` | `https://<staging>.up.railway.app` (trailing slash nahi) |
 | `PRODUCTION_BASE_URL` | `https://apnashiftapp-production.up.railway.app` |
 
-Koi secret kabhi code/`.env`/image me commit nahi hota (`.env` gitignored hai —
-`git ls-files | grep '\.env$'` khaali aana chahiye; Dockerfile me `ENV` se koi
-secret set nahi hota).
+Koi secret kabhi code/`.env`/image me commit nahi hota (root + module
+`.gitignore` `.env*` cover karta hai, `.env.example` tracked hai; Dockerfile me
+`ENV` se koi secret set nahi hota).
 
 ## Railway variables (dashboard -> service -> Variables)
 
@@ -66,18 +106,18 @@ Staging aur production me **alag-alag values**: `DATABASE_URL` (postgres plugin)
 `JWT_SECRET` (lambe random, dono env me different), `JWT_EXPIRES_IN=7d`,
 `NODE_ENV=production`, `TRUST_PROXY=1`, `BCRYPT_ROUNDS=12`.
 Maps/geocode/routing keyless OpenStreetMap stack hai (Nominatim + OSRM +
-CARTO) — `GEOAPIFY_API_KEY` retired, Railway me se bhi hata do.
-`WHATSAPP_*` abhi khaali (mock/none default). `DATABASE_URL` kabhi GitHub
-Secret se app me inject nahi hota — Railway plugin khud deta hai; Secrets wale
-URLs sirf CI ke migrate/admin steps use karte hain.
+CARTO) — `GEOAPIFY_API_KEY` retired. `WHATSAPP_*` abhi khaali (mock/none
+default). `DATABASE_URL` kabhi GitHub Secret se app me inject nahi hota —
+Railway plugin khud deta hai.
 
 ## Pipeline kaise trigger hoti hai
 
-- **`main` par push** -> full pipeline: CI -> staging -> production (sab green par).
-- **Pull request** -> sirf lint/test/build (deploy jobs skip; tootne par merge mat karo).
-- **Manual** (Actions -> CI/CD -> Run workflow): `staging` (CI + staging tak) ya
-  `production` (CI + staging-green + production). Production manual bhi gates
-  skip nahi karta.
+- **`main` par push** -> full pipeline: CI -> staging -> production (sab green par;
+  abhi deploy jobs skip).
+- **Pull request** -> sirf lint/test/test-mssql/build (deploy jobs skip; required
+  checks green bina merge nahi hota).
+- **Manual** (Actions -> CI/CD -> Run workflow): `staging` ya `production` —
+  `DEPLOY_DISABLED=true` rehne tak dono sirf CI tak chalte hain.
 
 ## Staging kaise kaam karta hai
 
@@ -112,12 +152,28 @@ code naye columns ko ignore karta hai, isliye down-migration ki zaroorat nahi).
 
 ```powershell
 cd apnashift-backend
+npm ci
 npm run lint
-$env:TEST_DATABASE_URL='postgres://apnashift:changeme@localhost:5433/apnashift_test'
-npx vitest run tests/health.test.js   # + /ready test
+npx vitest run              # .env ke MSSQL_* creds se full suite (~492 tests)
+# Docker image (context = REPO ROOT — Wave 3 M10):
+cd ..
+docker build -f apnashift-backend/Dockerfile -t apnashift-backend:ci .
 # Smoke health-mode (localhost server ke khilaaf, koi test data nahi):
+cd apnashift-backend; node src/server.js      # PORT=3000, .env se
+# nayi shell:
 $env:SMOKE_BASE_URL='http://localhost:3000'; $env:SMOKE_MODE='health'; node scripts/smoke.js
 ```
+
+## Super Admin panel
+
+- UI: `/super-admin.html` (Express `public/` se serve hota hai) — teen copies
+  byte-identical: `super-admin-module/frontend/` + `apnashift-frontend/` +
+  `apnashift-backend/public/` (CI `cmp` check).
+- API: `/api/superadmin/*` — `src/app.js` dynamic import se mount hota hai;
+  Docker image me module `/super-admin-module/` par COPY hota hai (M10).
+- Pehla super_admin: `node super-admin-module/scripts/promote-super-admin.js <phone>`.
+- API base URL pages me `api-config.js` se aata hai (localhost→:3000, baaki
+  same-origin) — koi page production URL hardcode nahi karta (M12).
 
 ## Notifications (bell + history) + live tracking
 
@@ -145,10 +201,12 @@ $env:SMOKE_BASE_URL='http://localhost:3000'; $env:SMOKE_MODE='health'; node scri
 
 ## Baaki manual steps (abhi automation ke bahar)
 
-1. Upar wale 8 GitHub Secrets + Railway variables (staging/prod alag) set karna.
+1. Upar wale GitHub Secrets + Railway variables (staging/prod alag) set karna
+   (Railway wapis chalane par).
 2. Railway me `staging` + `production` environments + dono services banana,
-   IDs secrets me daalna. (Maujooda production service ko chheda nahi gaya.)
-3. Pehli baar workflow `main` par push karke Actions tab me green dekhna —
-   **real Railway deploy abhi verify nahi hua** (tokens/IDs milne ke baad hoga).
-4. `docker build` local/Docker-Desktop par verify karna (is machine par Docker
-   daemon available nahi tha — CI `build` job ise pakdega).
+   IDs secrets me daalna; **Dockerfile path/context bhi verify karna** (ab
+   context = repo root, Dockerfile = `apnashift-backend/Dockerfile`).
+3. Deploy re-enable: repo variable `DEPLOY_DISABLED=false` + pehla run
+   Actions tab me green dekhna.
+4. Docker daemon is machine par available hai — `docker build` locally bhi
+   chal raha hai (upar command).

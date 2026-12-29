@@ -27,17 +27,19 @@ import { controlCenterRoutes } from './routes/controlCenter.js';
 import { pricingRoutes } from './routes/pricing.js';
 import { monitoringRoutes } from './routes/monitoring.js';
 import { monitorRequests } from './middleware/monitor.js';
-// Super-admin panel lives OUTSIDE the docker context (repo-root
-// super-admin-module/), so a static import crashes the production image
-// with ERR_MODULE_NOT_FOUND. Dynamic import + graceful skip: full repo
-// (local/CI tests) mounts /api/superadmin, docker image runs without it.
+// Super-admin panel module lives at repo-root super-admin-module/ (Wave 3
+// M10: Docker image repo layout ko mirror karti hai — /app/apnashift-backend
+// + /app/super-admin-module — toh '../../super-admin-module/...' dono jagah
+// resolve hota hai: repo me bhi aur image me bhi). Dynamic import + graceful
+// skip tabhi kaam aata hai jab folder ho hi nahi (slim checkout) — crash
+// nahi, panel disable.
 let superAdminRoutes = null;
 try {
   ({ superAdminRoutes } = await import('../../super-admin-module/backend/superAdminRoutes.js'));
 } catch {
-  // Info (not warn): the docker image intentionally excludes
-  // super-admin-module/ (outside the build context), so this is the
-  // expected state in production — log platforms must not flag it Error.
+  // Module folder missing (slim checkout) — /api/superadmin disable, boot
+  // chalta rahe. Info (not warn): expected state in that layout, log
+  // platforms must not flag it Error.
   console.info('[app] super-admin module not bundled — /api/superadmin disabled.');
 }
 

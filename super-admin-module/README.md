@@ -6,11 +6,11 @@ Read-only audit (Phase A) ke baad banaya gaya naya module. **Koi existing file m
 
 | File | Purpose |
 |---|---|
-| `backend/superAdminRoutes.js` | Read-only Express router: `GET /overview`, `GET /audit-logs`, `GET /customers/:id`. SELECT-only, existing auth + tables reuse. **Mount nahi hai** (wiring pending, neeche dekho). |
-| `frontend/super-admin.html` | Poora Super Admin UI (sidebar, 6 sections). Sirf EXISTING endpoints call karta hai, isliye aaj hi kaam karta hai. Copies: `apnashift-frontend/super-admin.html` + `apnashift-backend/public/super-admin.html` (CI mirror-sync rule ke liye — dono nayi files, existing pages untouched). |
+| `backend/superAdminRoutes.js` | Read-only Express router: `GET /overview`, `GET /audit-logs`, `GET /customers/:id`. SELECT-only, existing auth + tables reuse. **Mounted** — wiring status neeche dekho (`src/app.js` me `/api/superadmin`). |
+| `frontend/super-admin.html` | Poora Super Admin UI (sidebar, 6 sections). Sirf EXISTING endpoints call karta hai, isliye aaj hi kaam karta hai. **Teen copies byte-identical honi chahiye** (policy M11): ye file + `apnashift-frontend/super-admin.html` + `apnashift-backend/public/super-admin.html` — CI build job teeno ko `cmp` se check karti hai. Edit teeno par karo. |
 | `README.md` | Ye file. |
 
-## UI kaam kaise karta hai (bina wiring ke)
+## UI kaam kaise karta hai
 
 `super-admin.html` seedha in existing endpoints ko admin token (`apnashift_admin_token`, wahi jo `admin-login.html` set karta hai) ke saath call karta hai:
 

@@ -5,10 +5,10 @@
 //
 //   if (superAdminRoutes) app.use('/api/superadmin', superAdminRoutes);
 //
-// The dynamic import keeps the Docker image working: this folder sits
-// OUTSIDE the docker build context, so production logs
-// 'super-admin module not bundled - /api/superadmin disabled.' and skips
-// the route. Full-repo runs (local/CI tests) mount it.
+// The dynamic import keeps slim checkouts working (folder missing -> skip);
+// the Docker image bundles this module (Wave 3 M10: image layout mirrors the
+// repo — /app/apnashift-backend + /app/super-admin-module — so these relative
+// anchors resolve exactly like a full clone). Mount is live in prod images.
 //
 // Guarantees:
 // - SELECT only. No INSERT/UPDATE/DELETE anywhere in this file.
