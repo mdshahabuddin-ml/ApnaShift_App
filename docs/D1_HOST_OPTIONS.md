@@ -1,5 +1,11 @@
 # D1 — Host options for launch (decision doc, compiled 2026-10-18)
 
+> **SUPERSEDED (2026-12 · Wave 3 / D4):** Host/engine decision ho chuka —
+> MSSQL-only (local `SQLEXPRESS01`, AGENTS.md standing rule). Railway
+> wind-down (≈Oct 31) paar ho chuka; `DEPLOY_DISABLED=true` ke saath deploy
+> jobs skip hain. Ye analysis sirf historical reference hai — naya host
+> decision karna ho to fresh review karo.
+
 Railway winds down ≈Oct 31 (D5). At launch we need two things: **(a) where the
 app runs**, **(b) where the data runs — and on which engine**. The app is
 dual-engine by design (`DB_DRIVER=mssql|pg`); this repo's MSSQL work is

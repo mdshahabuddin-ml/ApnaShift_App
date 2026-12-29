@@ -1,5 +1,12 @@
 # ApnaShift — Full Project Audit (Start → Current State)
 
+> **HISTORICAL SNAPSHOT (2026-10-24 audit · banner added 2026-12 Wave 3):**
+> Iske baad Dec 2026 security waves chale — dependencies (PR #7), gitleaks CI
+> (PR #8), security fixes H1–H3/M1/M4–M6 (PR #9), CI-truth + hygiene
+> (PR #10, Wave 3). **Current status/audit:** `06_PROJECT_REVIEW.md`
+> (security-fix workspace). "history rewrite pending" (§ exec summary) SEC-1
+> ke under GitHub ticket #5223280 par track hoti hai.
+
 **Repo:** `E:\ApnaShift_APP` · **Branch:** `main` · **HEAD:** `f858328` (2 commits ahead of origin — unpushed)  
 **Audit date:** 2026-10-24 · **Fix pass:** 2026-10-26 (owner-approved; see §12) · **Mode:** MSSQL only — local `LAPTOP-0KTPRBS3\SQLEXPRESS01` / `ApnaShiftDB_test`
 

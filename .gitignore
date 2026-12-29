@@ -6,6 +6,21 @@ backups/*.sql
 
 # Node
 node_modules/
+coverage/
+
+# Env files — kisi bhi module me ho (M19); example tracked rehti hai.
+.env
+.env.*
+!.env.example
+
+# Editor / OS junk
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Agent / editor local config — never commit.
+.claude/
 
 # Scratch / dev leftovers — never commit.
 apnashift-backend/test_routes.js
@@ -15,9 +30,6 @@ apk-build-error.log
 *.log
 *.apk
 *.aab
-
-# Agent / editor local config — never commit.
-.claude/
 
 # Windows junk
 Thumbs.db

@@ -1,0 +1,23 @@
+# Build context = repo root (docker build -f apnashift-backend/Dockerfile .).
+# Image me sirf apnashift-backend/ + super-admin-module/ jaata hai —
+# baaki sab context se bahar (fast build + koi secret/artifact andar nahi).
+.git
+**/node_modules
+**/.env
+**/.env.*
+!**/.env.example
+**/coverage
+**/*.log
+**/.DS_Store
+.github
+.claude
+apnashift_app
+apnashift-frontend
+apnashift-rides
+apnashift-waitlist
+docs
+backups
+apnashift-backend/tests
+apnashift-backend/vitest.config.js
+apnashift-backend/eslint.config.js
+apnashift-backend/.dockerignore

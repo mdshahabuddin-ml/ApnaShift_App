@@ -243,12 +243,20 @@ jobs:
               mismatch=1
             fi
           done
+          # M11 policy: super-admin.html ki TEESRI copy (super-admin-module)
+          # bhi byte-identical — warna module copy silently drift karti hai.
+          if ! cmp -s ../super-admin-module/frontend/super-admin.html public/super-admin.html; then
+            echo "::error::CI FAIL (build): super-admin.html teeno copies sync me nahi (super-admin-module/frontend vs backend/public) — teeno par same edit karo (M11)."
+            mismatch=1
+          fi
           [ "$mismatch" = 0 ] || exit 1
-          echo 'Mirror sync OK (both directions).'
+          echo 'Mirror sync OK (both directions + super-admin 3-copy).'
       - name: Docker build (push nahi — sirf verify ki image banti hai)
+        # Context = repo root (`..`) taaki super-admin-module/ bhi COPY ho
+        # sake (Wave 3 M10); Dockerfile apnashift-backend/ me hi hai.
         run: |
-          docker build -t apnashift-backend:ci . || {
-            echo '::error::CI FAIL (build): `docker build` fail hua. Dockerfile ya copied paths check karo.'
+          docker build -f Dockerfile -t apnashift-backend:ci .. || {
+            echo '::error::CI FAIL (build): `docker build` fail (context = repo root, -f apnashift-backend/Dockerfile). COPY paths / .dockerignore check karo.'
             exit 1
           }
 
