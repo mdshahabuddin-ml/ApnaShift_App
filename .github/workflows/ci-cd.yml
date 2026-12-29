@@ -1,6 +1,8 @@
 # ApnaShift CI/CD — GitHub push -> CI -> staging -> production.
 #
-# Flow: push -> lint -> tests (Postgres service) -> docker build ->
+# Flow: push -> lint (+ npm audit warn) -> tests (Postgres service) ->
+#   tests-mssql (real SQL Server 2022 service — engine parity, Wave 2 H6) ->
+#   docker build (mirror sync check both directions, Wave 2 H4) ->
 #   staging: migrate (additive only) -> deploy -> /health + /ready ->
 #   smoke FULL -> production: migrate -> deploy -> /health + /ready ->
 #   smoke HEALTH-ONLY -> done. Production kabhi bina staging-green ke nahi.
@@ -38,6 +40,11 @@ on:
         type: choice
         options: ['staging', 'production']
 
+# Least-privilege GITHUB_TOKEN (Wave 2 M16) — koi job token se push/write
+# nahi karti (checkout read = enough; Railway deploy apne tokens use karta hai).
+permissions:
+  contents: read
+
 concurrency:
   group: cicd-${{ github.ref }}
   cancel-in-progress: true
@@ -65,6 +72,9 @@ jobs:
             echo '::error::CI FAIL (lint): `npm run lint` fail hua. Local me `npm run lint` chalakar fix karo, phir push karo. Production deploy RUKA rahega.'
             exit 1
           }
+      - name: npm audit (non-blocking — Wave 2 M15)
+        run: |
+          npm audit --omit=dev --audit-level=high || echo '::warning::npm audit me high+ findings hain (abhi non-blocking) — local `npm audit` chala kar Wave 2 backlog dekho.'
 
   # ---- 2. Automated tests (real Postgres service) ----
   test:
@@ -102,7 +112,85 @@ jobs:
         run: |
           npx vitest run --exclude tests/mssql.test.js || {
             echo '::error::CI FAIL (tests): vitest suite fail hui. Kaunsi file fail hui, log me dekho, local me `TEST_DATABASE_URL=... npx vitest run <file>` se reproduce karo. Production deploy RUKA rahega.'
-            echo 'NOTE: tests/mssql.test.js excluded hai — usko real SQL Server chahiye jo GH runners par nahi hota (known env gap, app code se unrelated).'
+            echo 'NOTE: tests/mssql.test.js yahan excluded hai — uska live part real SQL Server maangta hai; wo ab tests-mssql job me chalta hai (Wave 2 H6).'
+            exit 1
+          }
+
+  # ---- 2b. Full suite against REAL SQL Server (Wave 2 H6) ----
+  # MSSQL = mandated engine (AGENTS.md) — PG job ke saath PARALLEL chalta hai.
+  # Ab tak ye suite sirf local Express par chalti thi; translator + T-SQL
+  # quirks CI me bhi ab prove hote hain. (Required check abhi nahi — ruleset
+  # me lint/tests/build hi hain; stable hone par promote karna.)
+  test-mssql:
+    name: 'CI FAIL? -> tests-mssql'
+    runs-on: ubuntu-latest
+    needs: [lint]
+    services:
+      mssql:
+        image: mssql/server:2022
+        env:
+          ACCEPT_EULA: 'Y'
+          # Throwaway container password (CI-only, jaise postgres job ka
+          # ci-only-password) — complexity policy satisfy karti hai. Real
+          # secret kahin nahi, repo me bhi nahi.
+          MSSQL_SA_PASSWORD: CiOnly-SqlPassword2026
+        ports: ['1433:1433']
+    env:
+      MSSQL_SERVER: localhost
+      MSSQL_PORT: '1433'
+      MSSQL_USER: sa
+      MSSQL_PASSWORD: CiOnly-SqlPassword2026
+      MSSQL_DATABASE: ApnaShiftDB_test
+      TEST_MSSQL_DATABASE: ApnaShiftDB_test
+      # Container ka self-signed cert — local dev jaisa explicit opt-in
+      # (non-prod; prod guard sirf NODE_ENV=production par fire hota hai).
+      MSSQL_ENCRYPT: 'false'
+      MSSQL_TRUST_CERT: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apnashift-backend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Wait for SQL Server (tools18 ya purana tools path)
+        run: |
+          cid=$(docker ps -q -f ancestor=mssql/server:2022 | head -1)
+          [ -n "$cid" ] || { echo '::error::SQL Server container hi nahi mila.'; exit 1; }
+          for i in $(seq 1 40); do
+            for tool in /opt/mssql-tools18/bin/sqlcmd /opt/mssql-tools/bin/sqlcmd; do
+              if docker exec "$cid" "$tool" -S localhost -U sa -P "$MSSQL_PASSWORD" -Q 'SELECT 1' -No >/dev/null 2>&1 \
+                 || docker exec "$cid" "$tool" -S localhost -U sa -P "$MSSQL_PASSWORD" -Q 'SELECT 1' >/dev/null 2>&1; then
+                echo "SQLCMD=$tool" >> "$GITHUB_ENV"
+                echo "SQL Server ready (via $tool)."
+                exit 0
+              fi
+            done
+            sleep 3
+          done
+          echo '::error::SQL Server 40 tries me ready nahi hua (image start/health issue).'
+          exit 1
+      - name: Create test DB (idempotent)
+        run: |
+          extra=""
+          case "$SQLCMD" in *tools18*) extra="-No";; esac
+          cid=$(docker ps -q -f ancestor=mssql/server:2022 | head -1)
+          docker exec "$cid" "$SQLCMD" -S localhost -U sa -P "$MSSQL_PASSWORD" $extra \
+            -Q "IF DB_ID('ApnaShiftDB_test') IS NULL CREATE DATABASE [ApnaShiftDB_test]" || {
+            echo '::error::CI FAIL (mssql setup): ApnaShiftDB_test create nahi hui.'
+            exit 1
+          }
+      - name: Migrate test DB (db/mssql — same script as prod MSSQL cutover)
+        run: |
+          npm run db:migrate:mssql || {
+            echo '::error::CI FAIL (migrate:mssql): db/mssql/*.sql apply fail — MSSQL migration me syntax/constraint dikkat hai. (Non-destructive hi honi chahiye.)'
+            exit 1
+          }
+      - name: Vitest suite (full — MSSQL engine, tests/mssql.test.js included)
+        run: |
+          npx vitest run || {
+            echo '::error::CI FAIL (tests-mssql): suite SQL Server par fail — translator ya engine-specific SQL me dikkat. Local MSSQL_* env ke saath reproduce karo.'
             exit 1
           }
 
@@ -110,20 +198,36 @@ jobs:
   build:
     name: 'CI FAIL? -> build'
     runs-on: ubuntu-latest
-    needs: [test]
+    needs: [test, test-mssql]
     steps:
       - uses: actions/checkout@v4
-      - name: Verify frontend mirror in sync (backend/public)
+      - name: Verify frontend mirror in sync (backend/public) — both directions
         run: |
+          # Wave 2 H4: missing counterpart = FAIL (pehle chup-chaap skip ho
+          # jata tha), empty-glob guard, aur reverse direction (public ka har
+          # html/js frontend me maujood ho) — admin.html backend-owned exception.
+          shopt -s nullglob
           mismatch=0
           for f in ../apnashift-frontend/*.html ../apnashift-frontend/*.js; do
             base=$(basename "$f")
-            if [ -f "public/$base" ] && ! cmp -s "$f" "public/$base"; then
+            if [ ! -f "public/$base" ]; then
+              echo "::error::CI FAIL (build): public/$base MISSING hai — frontend/$base ko backend/public me copy karo (mirror check H4)."
+              mismatch=1
+            elif ! cmp -s "$f" "public/$base"; then
               echo "::error::CI FAIL (build): public/$base mirror out of sync hai — frontend/$base copy karo."
               mismatch=1
             fi
           done
+          for f in public/*.html public/*.js; do
+            base=$(basename "$f")
+            [ "$base" = "admin.html" ] && continue
+            if [ ! -f "../apnashift-frontend/$base" ]; then
+              echo "::error::CI FAIL (build): public/$base ka frontend counterpart missing hai (reverse check H4; admin.html ke alawa koi orphan nahi chalega)."
+              mismatch=1
+            fi
+          done
           [ "$mismatch" = 0 ] || exit 1
+          echo 'Mirror sync OK (both directions).'
       - name: Docker build (push nahi — sirf verify ki image banti hai)
         run: |
           docker build -t apnashift-backend:ci . || {

@@ -58,3 +58,16 @@ if (process.env.MSSQL_USER) {
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
   process.env.DB_DRIVER = 'pg';
 }
+
+// H5 (Wave 2): CI me bina test-DB ke 46 suites chup-chaap describe.skip ho
+// jati hain — job green par ~0 DB tests (false green). CI = DB config
+// mandatory; local (CI unset) par as before.
+if (
+  process.env.CI === 'true' &&
+  !process.env.MSSQL_USER &&
+  !process.env.TEST_DATABASE_URL
+) {
+  throw new Error(
+    'CI test-DB missing: MSSQL_USER ya TEST_DATABASE_URL set karo (H5 false-green guard).',
+  );
+}
