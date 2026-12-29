@@ -90,7 +90,7 @@ jobs:
           POSTGRES_DB: apnashift_test
         ports: ['5433:5432']
         options: >-
-          --health-cmd="pg_isready -U apnashift"
+          --health-cmd="pg_isready -U apnashift -d apnashift_test"
           --health-interval=5s --health-timeout=5s --health-retries=10
     env:
       TEST_DATABASE_URL: postgres://apnashift:ci-only-password@localhost:5433/apnashift_test
@@ -127,7 +127,9 @@ jobs:
     needs: [lint]
     services:
       mssql:
-        image: mssql/server:2022
+        # Canonical Microsoft registry — Docker Hub ka `mssql/server` repo
+        # pull-access deny karta hai (PR #10 ki pehli run me yahi fail hua).
+        image: mcr.microsoft.com/mssql/server:2022-latest
         env:
           ACCEPT_EULA: 'Y'
           # Throwaway container password (CI-only, jaise postgres job ka
@@ -154,33 +156,48 @@ jobs:
           cache: npm
           cache-dependency-path: apnashift-backend/package-lock.json
       - run: npm ci --no-audit --no-fund
-      - name: Wait for SQL Server (tools18 ya purana tools path)
+      - name: Wait for SQL Server + create test DB (app driver — tests wala same stack)
+        # docker exec sqlcmd ki jagah backend ka apna `mssql` package — wahi
+        # driver jo tests bhi use karta hai (path/flag/version uncertainty khatam).
+        # 60 x 3s = 3 min tak retry — SQL Server container ka cold start cover.
         run: |
-          cid=$(docker ps -q -f ancestor=mssql/server:2022 | head -1)
-          [ -n "$cid" ] || { echo '::error::SQL Server container hi nahi mila.'; exit 1; }
-          for i in $(seq 1 40); do
-            for tool in /opt/mssql-tools18/bin/sqlcmd /opt/mssql-tools/bin/sqlcmd; do
-              if docker exec "$cid" "$tool" -S localhost -U sa -P "$MSSQL_PASSWORD" -Q 'SELECT 1' -No >/dev/null 2>&1 \
-                 || docker exec "$cid" "$tool" -S localhost -U sa -P "$MSSQL_PASSWORD" -Q 'SELECT 1' >/dev/null 2>&1; then
-                echo "SQLCMD=$tool" >> "$GITHUB_ENV"
-                echo "SQL Server ready (via $tool)."
-                exit 0
-              fi
-            done
-            sleep 3
-          done
-          echo '::error::SQL Server 40 tries me ready nahi hua (image start/health issue).'
-          exit 1
-      - name: Create test DB (idempotent)
-        run: |
-          extra=""
-          case "$SQLCMD" in *tools18*) extra="-No";; esac
-          cid=$(docker ps -q -f ancestor=mssql/server:2022 | head -1)
-          docker exec "$cid" "$SQLCMD" -S localhost -U sa -P "$MSSQL_PASSWORD" $extra \
-            -Q "IF DB_ID('ApnaShiftDB_test') IS NULL CREATE DATABASE [ApnaShiftDB_test]" || {
-            echo '::error::CI FAIL (mssql setup): ApnaShiftDB_test create nahi hui.'
+          cat > .ci-wait-mssql.cjs <<'EOF'
+          const sql = require('mssql');
+          (async () => {
+            for (let i = 1; i <= 60; i += 1) {
+              try {
+                const pool = await sql.connect({
+                  server: process.env.MSSQL_SERVER || 'localhost',
+                  port: Number(process.env.MSSQL_PORT || 1433),
+                  user: process.env.MSSQL_USER || 'sa',
+                  password: process.env.MSSQL_PASSWORD,
+                  database: 'master',
+                  options: { encrypt: false, trustServerCertificate: true },
+                  connectionTimeout: 10000,
+                  pool: { max: 1, min: 0, idleTimeoutMillis: 10000 },
+                });
+                await pool.request().query(
+                  "IF DB_ID('ApnaShiftDB_test') IS NULL CREATE DATABASE [ApnaShiftDB_test]",
+                );
+                await pool.close();
+                console.log('SQL Server ready + ApnaShiftDB_test ensured (attempt ' + i + ').');
+                process.exit(0);
+              } catch (e) {
+                console.log('attempt ' + i + ': ' + e.message);
+                try { await sql.close(); } catch { /* stale pool ignore */ }
+                await new Promise((r) => setTimeout(r, 3000));
+              }
+            }
+            console.error('::error::SQL Server 60 attempts me ready/create nahi hua (image pull/start issue?).');
+            process.exit(1);
+          })();
+          EOF
+          node .ci-wait-mssql.cjs || {
+            echo '::error::CI FAIL (mssql setup): SQL Server ready nahi hua ya ApnaShiftDB_test create nahi hui. Upar ke docker pull/start logs dekho.'
+            rm -f .ci-wait-mssql.cjs
             exit 1
           }
+          rm -f .ci-wait-mssql.cjs
       - name: Migrate test DB (db/mssql — same script as prod MSSQL cutover)
         run: |
           npm run db:migrate:mssql || {

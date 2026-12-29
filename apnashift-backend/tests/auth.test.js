@@ -7,7 +7,7 @@ import request from 'supertest';
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { makeTestClient, hasTestDb } from './helpers/db.js';
+import { makeTestClient, hasTestDb, truncateRaw } from './helpers/db.js';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,7 +40,8 @@ describeDb('auth (DB)', () => {
   });
 
   beforeEach(async () => {
-    await client.query(
+    await truncateRaw(
+      client,
       'TRUNCATE users, drivers, admins, bookings, ratings RESTART IDENTITY CASCADE',
     );
   });
