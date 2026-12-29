@@ -67,7 +67,7 @@ class FCMService {
     }
 
     _initialized = true;
-    debugPrint('[FCM] Service initialized');
+    if (kDebugMode) debugPrint('[FCM] Service initialized');
   }
 
   /// Set callback for notification tap (deep linking)
@@ -83,7 +83,7 @@ class FCMService {
       sound: true,
       provisional: false,
     );
-    debugPrint('[FCM] Permission status: ${settings.authorizationStatus}');
+    if (kDebugMode) debugPrint('[FCM] Permission status: ${settings.authorizationStatus}');
   }
 
   /// Initialize flutter_local_notifications with Android/iOS channels
@@ -158,15 +158,15 @@ class FCMService {
     try {
       final token = await _messaging.getToken();
       if (token == null) {
-        debugPrint('[FCM] No token available');
+        if (kDebugMode) debugPrint('[FCM] No token available');
         return;
       }
-      debugPrint('[FCM] Token: ${token.substring(0, 20)}...');
+      if (kDebugMode) debugPrint('[FCM] Token: ${token.substring(0, 20)}...');
 
       // Register with backend based on current user role
       await _registerTokenWithBackend(token);
     } catch (e) {
-      debugPrint('[FCM] Token registration failed: $e');
+      if (kDebugMode) debugPrint('[FCM] Token registration failed: $e');
     }
   }
 
@@ -178,7 +178,7 @@ class FCMService {
       if (session.loggedIn) {
         await _apiPost('/api/notifications/device-tokens',
             body: {'platform': 'android', 'token': token});
-        debugPrint('[FCM] Token registered for customer');
+        if (kDebugMode) debugPrint('[FCM] Token registered for customer');
         return;
       }
     } catch (_) {}
@@ -189,7 +189,7 @@ class FCMService {
       if (driverSession.loggedIn) {
         await _apiPost('/api/notifications/device-tokens',
             body: {'platform': 'android', 'token': token});
-        debugPrint('[FCM] Token registered for driver');
+        if (kDebugMode) debugPrint('[FCM] Token registered for driver');
         return;
       }
     } catch (_) {}
@@ -200,12 +200,12 @@ class FCMService {
       if (adminSession.loggedIn) {
         await _apiPost('/api/notifications/device-tokens',
             body: {'platform': 'android', 'token': token});
-        debugPrint('[FCM] Token registered for admin');
+        if (kDebugMode) debugPrint('[FCM] Token registered for admin');
         return;
       }
     } catch (_) {}
 
-    debugPrint('[FCM] No active session to register token');
+    if (kDebugMode) debugPrint('[FCM] No active session to register token');
   }
 
   /// Simple API post helper
@@ -216,14 +216,14 @@ class FCMService {
 
   /// Handle token refresh
   Future<void> _onTokenRefresh(String newToken) async {
-    debugPrint('[FCM] Token refreshed');
+    if (kDebugMode) debugPrint('[FCM] Token refreshed');
     await _registerTokenWithBackend(newToken);
   }
 
   /// Handle foreground message
   Future<void> _handleForegroundMessage(RemoteMessage message) async {
-    debugPrint('[FCM] Foreground message: ${message.messageId}');
-    debugPrint('[FCM] Data: ${message.data}');
+    if (kDebugMode) debugPrint('[FCM] Foreground message: ${message.messageId}');
+    if (kDebugMode) debugPrint('[FCM] Data: ${message.data}');
 
     // Show local notification
     await _showLocalNotification(message);
@@ -233,8 +233,8 @@ class FCMService {
 
   /// Handle notification tap (app in background)
   void _handleNotificationTap(RemoteMessage message) {
-    debugPrint('[FCM] Notification tapped: ${message.messageId}');
-    debugPrint('[FCM] Data: ${message.data}');
+    if (kDebugMode) debugPrint('[FCM] Notification tapped: ${message.messageId}');
+    if (kDebugMode) debugPrint('[FCM] Data: ${message.data}');
 
     if (_onNotificationTap != null) {
       _onNotificationTap!(message.data);
@@ -243,14 +243,14 @@ class FCMService {
 
   /// Handle local notification tap
   void _onLocalNotificationTap(NotificationResponse response) {
-    debugPrint('[FCM] Local notification tapped: ${response.payload}');
+    if (kDebugMode) debugPrint('[FCM] Local notification tapped: ${response.payload}');
     if (response.payload != null && _onNotificationTap != null) {
       try {
         final data = Map<String, dynamic>.from(
             Uri.parse('?${response.payload}').queryParameters);
         _onNotificationTap!(data);
       } catch (e) {
-        debugPrint('[FCM] Failed to parse notification payload: $e');
+        if (kDebugMode) debugPrint('[FCM] Failed to parse notification payload: $e');
       }
     }
   }
@@ -358,10 +358,10 @@ class FCMService {
         final api = ApiClient();
         await api.delete('/api/notifications/device-tokens',
             body: {'token': token});
-        debugPrint('[FCM] Token unregistered');
+        if (kDebugMode) debugPrint('[FCM] Token unregistered');
       }
     } catch (e) {
-      debugPrint('[FCM] Token unregister failed: $e');
+      if (kDebugMode) debugPrint('[FCM] Token unregister failed: $e');
     }
   }
 
@@ -377,8 +377,8 @@ class FCMService {
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp();
-  debugPrint('[FCM] Background message: ${message.messageId}');
-  debugPrint('[FCM] Background data: ${message.data}');
+  if (kDebugMode) debugPrint('[FCM] Background message: ${message.messageId}');
+  if (kDebugMode) debugPrint('[FCM] Background data: ${message.data}');
 
   // Note: Can't show local notifications from background isolate directly
   // flutter_local_notifications doesn't work in background isolate

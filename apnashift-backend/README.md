@@ -1,17 +1,19 @@
 # ApnaShift Backend (MVP, ek sheher)
 
-On-demand shifting API: pickup, mini truck, mini tractor. Stack: Node 20,
-Express, Postgres (pg, no ORM), JWT, bcrypt, zod.
+On-demand shifting API: pickup, mini truck, mini tractor. Stack: Node 22,
+Express, **Microsoft SQL Server** (mssql driver, no ORM; AGENTS.md standing
+rule — local `SQLEXPRESS01` / `ApnaShiftDB`), JWT, bcrypt, zod.
 
 ## Setup
 
-1. `.env.example` ko `.env` me copy karo, values bharo (`DATABASE_URL`,
+1. `.env.example` ko `.env` me copy karo, values bharo (`MSSQL_SERVER`,
+   `MSSQL_PORT`, `MSSQL_DATABASE`, `MSSQL_USER`, `MSSQL_PASSWORD`,
    `JWT_SECRET` zaroori — bina JWT ke server start nahi hoga).
 2. `npm install`
-3. `npm run db:migrate` (tables + pricing seed).
+3. `npm run db:migrate:mssql` (tables + pricing seed; MSSQL path).
 4. `npm run dev` (ya `npm start`).
-5. Test: `npx vitest run`. DB wale auth tests ke liye
-   `TEST_DATABASE_URL=postgres://.../apnashift_test npx vitest run`.
+5. Test: `npx vitest run` — `.env` ke MSSQL_* creds se poora suite
+   (PG parity ke liye CI ka `tests` job `TEST_DATABASE_URL` use karti hai).
 
 ## Endpoints (abhi tak)
 
@@ -114,7 +116,9 @@ docker compose down
 - Host port badalna ho: `$env:API_PORT="3001"` (local `node src/server.js` ke saath ek hi waqt chalana ho to).
 - Image Node 22 par hai — `mssql`/`tedious` ko Node >= 22 chahiye (Node 20 par
   `Promise.withResolvers is not a function` aata hai).
-- `/api/superadmin` image me disabled hai (`super-admin-module/` build context ke bahar) — expected.
+- `/api/superadmin` image me **mounted** hai (Wave 3 M10: Dockerfile repo
+  context se `super-admin-module/` ko `/app/super-admin-module` par COPY
+  karti hai — image layout = repo layout).
 
 ### Website (browser)
 

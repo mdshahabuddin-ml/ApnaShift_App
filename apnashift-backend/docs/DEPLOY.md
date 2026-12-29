@@ -1,5 +1,12 @@
 # ApnaShift Backend — Ubuntu 24 (ARM, Oracle Free Tier) Deployment
 
+> **SUPERSEDED (2026-12 · Wave 4 / D4):** Ye guide HISTORICAL hai —
+> PostgreSQL-era self-host runbook (Node 20, `pg_dump`, PM2/Nginx). Current
+> reality: **MSSQL-only** (AGENTS.md), Railway wind-down ke baad laptop par
+> local `SQLEXPRESS01` chalta hai, repo me `DEPLOY_DISABLED=true` hai, aur
+> Dockerfile repo-root context se build hoti hai. Naya server deploy karna ho
+> to fresh guide likho — yahan ke commands aaj apply **nahi** hote.
+
 > Beginner guide. Har step me **har command ke aage one-line explanation** hai.
 > Placeholders badlo: `api.example.com` = tumhara domain, `TU...` kuch nahi — repo URL wali line me apna GitHub URL likho.
 > Assumption: fresh **Ubuntu 24.04 ARM** (Ampere) instance, SSH ho gaya hai, domain ka **A record** server ke public IP par bana diya hai.

@@ -49,6 +49,7 @@ log me seedha pata chalta hai kaunsa gate toota aur local me kaise reproduce kar
 | `lint` | `npm run lint` + non-blocking `npm audit --omit=dev --audit-level=high` | Push aage nahi badhta |
 | `test` | Test DB migrate (PG) + `vitest run` (`tests/mssql.test.js` excluded — uska engine job hai) | Push aage nahi badhta |
 | `test-mssql` | SQL Server 2022 service → `db:migrate:mssql` → **poori vitest suite** (mssql tests included) | Push aage nahi badhta (required-check promotion stable hone par) |
+| `flutter-test` | `flutter pub get` + `flutter analyze` + `flutter test` (Flutter 3.47.1, `apnashift_app/` — Wave 4 D3) | Push aage nahi badhta (abhi non-required; promote baad me) |
 | `build` | Mirror sync check (frontend↔public dono directions + super-admin 3-copy) + `docker build` (context = repo root) | Push aage nahi badhta |
 | `deploy-staging` | Staging DB migrate (additive) + `railway up` (staging env) — *abhi skip* | Prod ko haath nahi lagta |
 | `verify-staging` | 5 min tak `/api/health` + `/api/ready` (`"db":"up"`) — *abhi skip* | Prod deploy NAHI hota |

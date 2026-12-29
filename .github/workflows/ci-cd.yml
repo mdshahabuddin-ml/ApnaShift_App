@@ -211,6 +211,40 @@ jobs:
             exit 1
           }
 
+  # ---- Flutter app tests (Wave 4 D3/M22) — backend se independent ----
+  flutter-test:
+    name: 'CI FAIL? -> flutter-test'
+    runs-on: ubuntu-latest
+    needs: [lint]
+    defaults:
+      run:
+        working-directory: apnashift_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.1'
+          channel: stable
+          cache: true
+      - name: Flutter pub get
+        run: |
+          flutter pub get || {
+            echo '::error::CI FAIL (flutter-test): `flutter pub get` fail — pubspec/lock ya network issue. Local `flutter pub get` se reproduce karo.'
+            exit 1
+          }
+      - name: Flutter analyze
+        run: |
+          flutter analyze || {
+            echo '::error::CI FAIL (flutter-test): `flutter analyze` fail — lint/analysis errors fix karo (local `flutter analyze`).'
+            exit 1
+          }
+      - name: Flutter test (widget/unit — D3)
+        run: |
+          flutter test || {
+            echo '::error::CI FAIL (flutter-test): `flutter test` fail — failing test file log me dekho, local `flutter test <file>` se reproduce karo.'
+            exit 1
+          }
+
   # ---- 3. Build frontend/backend + Docker image ----
   build:
     name: 'CI FAIL? -> build'

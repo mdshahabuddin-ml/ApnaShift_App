@@ -1,17 +1,46 @@
-# apnashift_app
+# apnashift_app — ApnaShift Flutter app
 
-A new Flutter project.
+Customer/driver/admin ek hi app: booking (pickup/mini truck/mini tractor),
+live tracking, driver flow, admin + super-admin panels. Website parity
+(`apnashift-frontend/` ke pages) — same API, same `api-config` rules.
 
-## Getting Started
+## Run
 
-This project is a starting point for a Flutter application.
+```powershell
+# Android emulator (bina flag ke — debug default http://10.0.2.2:3000)
+flutter run
 
-A few resources to get you started if this is your first Flutter project:
+# Real phone (same WiFi, laptop LAN IP se)
+flutter run --dart-define=API_BASE_URL=http://<laptop-LAN-IP>:3000
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+- Release build me `API_BASE_URL` **zaroori** hai — warna app fail-fast
+  (`api_base_url_missing`) hota, galat URL par chup-chaap nahi jata.
+- Backend laptop par: root README ka "Local verify" section dekho.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Test (Wave 4 D3 — CI job `CI FAIL? -> flutter-test`)
+
+```powershell
+flutter pub get
+flutter analyze     # 0 issues expected
+flutter test        # widget + unit tests (48+)
+```
+
+- Screen tests `test/` me hain — start point `create_booking_screen_test.dart`
+  (validation cascade, item stepper, PIN fallback) + pure-logic tests
+  (`kPinRe`, `stable_hash`, `api_config` ityadi).
+- Tests me network nahi chalta: flutter_test ka mock HTTP har request ko
+  non-2xx deta hai (initState ka geo/config call deterministic `_mapFailed`
+  card banata hai).
+
+## Structure (lib/)
+
+- `screens/` — har page ka widget (website pages ke parity me)
+- `api/` — thin clients over shared `ApiClient` (Bearer + `ok:true` check)
+- `auth/` — session/token stores (customer, driver, admin — memory ya
+  secure storage)
+- `services/` — FCM push, SSE, foreground location, announcements
+- `config/api_config.dart` — base URL resolution (dart-define / platform
+  default / same-origin); koi page production URL hardcode nahi karta
+
+`debugPrint` sirf `kDebugMode` ke andar (M22) — release build me silent.
