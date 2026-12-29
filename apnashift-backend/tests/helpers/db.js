@@ -266,6 +266,30 @@ export async function applyTestSchema(client, root) {
   await client.query(await readFile(path.join(root, 'db', 'seed.sql'), 'utf8'));
 }
 
+// Raw TRUNCATEs used directly by test files must drain in-flight monitor
+// writes first AND survive the residual race: TRUNCATE ... admins ...
+// CASCADE also cascades to error_catalog/system_alerts (their FKs reference
+// admins), so a concurrent monitor INSERT INTO error_catalog deadlocks with
+// it (PG 40P01 / MSSQL 1205). The competing write commits in milliseconds —
+// drain again and retry.
+export async function truncateRaw(client, sql) {
+  for (let attempt = 1; ; attempt += 1) {
+    await monitoringIdle();
+    try {
+      return await client.query(sql);
+    } catch (err) {
+      const code = String(err?.code ?? '');
+      const dead =
+        code === '40P01' ||
+        code === '1205' ||
+        Number(err?.number) === 1205 ||
+        /deadlock/i.test(String(err?.message ?? ''));
+      if (!dead || attempt >= 4) throw err;
+      await new Promise((r) => setTimeout(r, 100 * attempt));
+    }
+  }
+}
+
 export async function truncateAll(client) {
   // Background monitoring writes (activity/error/alert) from the previous
   // test must land BEFORE the wipe, or they leak into the next test.
@@ -303,7 +327,7 @@ export async function truncateAll(client) {
   );
   const exist = new Set(existRes.rows.map((r) => r.table_name));
   const list = want.filter((t) => exist.has(t));
-  await client.query(`TRUNCATE ${list.join(', ')} RESTART IDENTITY CASCADE`);
+  await truncateRaw(client, `TRUNCATE ${list.join(', ')} RESTART IDENTITY CASCADE`);
   await client.query(
     `INSERT INTO pricing_rules
        (vehicle_type, base_rs, per_km_rs, helper_rs, minimum_fare,

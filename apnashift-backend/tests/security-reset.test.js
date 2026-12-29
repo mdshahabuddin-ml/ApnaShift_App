@@ -3,7 +3,7 @@
 // Skips if no test DB (MSSQL_* or TEST_DATABASE_URL).
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import request from 'supertest';
-import { makeTestClient, hasTestDb } from './helpers/db.js';
+import { makeTestClient, hasTestDb, truncateRaw } from './helpers/db.js';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,7 +47,8 @@ describeDb('security-question + email password reset (DB)', () => {
   });
 
   beforeEach(async () => {
-    await client.query(
+    await truncateRaw(
+      client,
       'TRUNCATE users, drivers, admins, bookings, ratings, password_reset_otps, password_reset_tokens, account_security_questions RESTART IDENTITY CASCADE',
     );
   });
