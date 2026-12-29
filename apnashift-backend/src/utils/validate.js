@@ -2,7 +2,7 @@
 // and other users' data also uses the 404 convention).
 import { z } from 'zod';
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 
 export function validateIdParam(req, res, next) {
   if (!uuidSchema.safeParse(req.params.id).success) {

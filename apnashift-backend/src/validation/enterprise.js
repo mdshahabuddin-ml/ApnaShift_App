@@ -18,14 +18,14 @@ function optText(min, max, message) {
 }
 
 const phoneField = z
-  .string({ required_error: 'Enter your phone number.' })
+  .string({ error: (iss) => iss.input === undefined ? 'Enter your phone number.' : undefined })
   .transform((v) => normalizePhone(v))
   .refine((v) => PHONE_RE.test(v), {
     message: 'Phone must be a 10-digit Indian mobile number (starting with 6-9).',
   });
 
 const emailField = z
-  .string({ required_error: 'Enter your work email.' })
+  .string({ error: (iss) => iss.input === undefined ? 'Enter your work email.' : undefined })
   .trim()
   .toLowerCase()
   .max(160, 'Email must be no more than 160 characters.')
@@ -77,20 +77,20 @@ export const INQUIRY_STATUSES = ['NEW', 'CONTACTED', 'IN_DISCUSSION', 'CONVERTED
 function strArray(values, message) {
   return z.preprocess(
     (v) => (v === undefined || v === null ? [] : v),
-    z.array(z.enum(values, { errorMap: () => ({ message }) })).max(10, 'No more than 10 options allowed.').default([]),
+    z.array(z.enum(values, { message })).max(10, 'No more than 10 options allowed.').default([]),
   );
 }
 
 export const inquiryCreateSchema = z.object({
   full_name: z
-    .string({ required_error: 'Enter your full name.' })
+    .string({ error: (iss) => iss.input === undefined ? 'Enter your full name.' : undefined })
     .trim()
     .min(2, 'Full name must be at least 2 characters.')
     .max(100, 'Full name must be no more than 100 characters.'),
   email: emailField,
   phone: phoneField,
   company_name: z
-    .string({ required_error: 'Enter the company name.' })
+    .string({ error: (iss) => iss.input === undefined ? 'Enter the company name.' : undefined })
     .trim()
     .min(2, 'Company name must be at least 2 characters.')
     .max(160, 'Company name must be no more than 160 characters.'),
@@ -104,11 +104,11 @@ export const inquiryCreateSchema = z.object({
   designation: optText(2, 100, 'Designation must be 2-100 characters.'),
   business_type: z.preprocess(
     emptyToUndef,
-    z.enum(BUSINESS_TYPES, { errorMap: () => ({ message: 'Select a valid business type.' }) }).optional(),
+    z.enum(BUSINESS_TYPES, { message: 'Select a valid business type.' }).optional(),
   ),
   company_size: z.preprocess(
     emptyToUndef,
-    z.enum(COMPANY_SIZES, { errorMap: () => ({ message: 'Select a valid company size.' }) }).optional(),
+    z.enum(COMPANY_SIZES, { message: 'Select a valid company size.' }).optional(),
   ),
   cities: optText(2, 300, 'Cities must be 2-300 characters.'),
   operating_state: optText(2, 80, 'State must be 2-80 characters.'),
@@ -120,11 +120,11 @@ export const inquiryCreateSchema = z.object({
   vehicle_types: strArray(ENTERPRISE_VEHICLES, 'Select a valid vehicle type.'),
   fleet_size: z.preprocess(
     emptyToUndef,
-    z.enum(FLEET_SIZES, { errorMap: () => ({ message: 'Select a valid fleet size.' }) }).optional(),
+    z.enum(FLEET_SIZES, { message: 'Select a valid fleet size.' }).optional(),
   ),
   monthly_trips: z.preprocess(
     emptyToUndef,
-    z.enum(MONTHLY_TRIPS, { errorMap: () => ({ message: 'Select a valid monthly trips range.' }) }).optional(),
+    z.enum(MONTHLY_TRIPS, { message: 'Select a valid monthly trips range.' }).optional(),
   ),
   start_date: z.preprocess(
     emptyToUndef,
@@ -139,17 +139,17 @@ export const inquiryCreateSchema = z.object({
   ),
   service_frequency: z.preprocess(
     emptyToUndef,
-    z.enum(SERVICE_FREQUENCIES, { errorMap: () => ({ message: 'Select a valid frequency.' }) }).optional(),
+    z.enum(SERVICE_FREQUENCIES, { message: 'Select a valid frequency.' }).optional(),
   ),
   budget_range: z.preprocess(
     emptyToUndef,
-    z.enum(BUDGET_RANGES, { errorMap: () => ({ message: 'Select a valid budget range.' }) }).optional(),
+    z.enum(BUDGET_RANGES, { message: 'Select a valid budget range.' }).optional(),
   ),
   requirements: optText(0, 1000, 'Requirements must be up to 1000 characters.'),
   // If sent it must be true (false = 400). Omitted = legacy clients safe.
   consent: z.preprocess(
     (v) => (v === '' || v === undefined || v === null ? undefined : v),
-    z.boolean({ invalid_type_error: 'Consent must be true or false.' })
+    z.boolean({ error: (iss) => iss.input === undefined ? undefined : 'Consent must be true or false.' })
       .refine((v) => v === true, { message: 'Terms consent is required.' })
       .optional(),
   ),
@@ -158,7 +158,7 @@ export const inquiryCreateSchema = z.object({
 // Empty string allowed for requirements (textarea) — separate helper for min 0.
 export const inquiryListQuerySchema = z.object({
   status: z.enum(INQUIRY_STATUSES, {
-    errorMap: () => ({ message: 'status must be a valid inquiry status.' }),
+    message: 'status must be a valid inquiry status.',
   }).optional(),
   search: z.string().trim().max(100).optional(),
   page: z.coerce.number().int().min(1).default(1),
@@ -167,6 +167,6 @@ export const inquiryListQuerySchema = z.object({
 
 export const inquiryStatusSchema = z.object({
   status: z.enum(INQUIRY_STATUSES, {
-    errorMap: () => ({ message: 'status must be NEW, CONTACTED, IN_DISCUSSION, CONVERTED, or CLOSED.' }),
+    message: 'status must be NEW, CONTACTED, IN_DISCUSSION, CONVERTED, or CLOSED.',
   }),
 });

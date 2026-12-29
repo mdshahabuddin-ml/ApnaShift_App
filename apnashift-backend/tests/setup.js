@@ -34,8 +34,14 @@ process.env.BCRYPT_ROUNDS ??= '4';
 const require = createRequire(import.meta.url);
 require('dotenv').config();
 // FCM creds from .env must NEVER activate in tests (no real Admin SDK/network).
-delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
-for (const k of ['FCM_PROJECT_ID', 'FCM_CLIENT_EMAIL', 'FCM_PRIVATE_KEY']) delete process.env[k];
+// Set to '' instead of delete: vitest 5 re-evaluates src/config.js per test
+// file, so `import 'dotenv/config'` re-reads .env — dotenv only fills ABSENT
+// keys, so '' keeps the real path out while '' still reads as unconfigured
+// in fcmConfig() (which checks !== '' / truthiness).
+process.env.GOOGLE_APPLICATION_CREDENTIALS = '';
+for (const k of ['FCM_PROJECT_ID', 'FCM_CLIENT_EMAIL', 'FCM_PRIVATE_KEY']) {
+  process.env[k] = '';
+}
 
 // Test DB mode (permanent rule: ApnaShift is MSSQL ONLY):
 // 1. MSSQL creds present (local .env) -> mssql driver against the test

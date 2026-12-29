@@ -15,7 +15,8 @@ export default defineConfig({
     hookTimeout: 30000,
     // DB suites share one test DB (they TRUNCATE) —
     // parallel files would wipe each other's data. Run sequentially.
+    // (vitest 4: poolOptions removed; singleFork -> fileParallelism.)
     pool: 'forks',
-    poolOptions: { forks: { singleFork: true } },
+    fileParallelism: false,
   },
 });

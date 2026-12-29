@@ -15,27 +15,27 @@ export const VEHICLE_TO_API = Object.fromEntries(
 );
 
 const phoneField = z
-  .string({ required_error: 'Enter your phone number.' })
+  .string({ error: (iss) => iss.input === undefined ? 'Enter your phone number.' : undefined })
   .transform((v) => normalizePhone(v))
   .refine((v) => PHONE_RE.test(v), {
     message: 'Phone must be a 10-digit Indian mobile number (starting with 6-9).',
   });
 
 const nameField = z
-  .string({ required_error: 'Enter your name.' })
+  .string({ error: (iss) => iss.input === undefined ? 'Enter your name.' : undefined })
   .trim()
   .min(2, 'Name must be at least 2 characters.')
   .max(80, 'Name must be no more than 80 characters.');
 
 const passwordField = z
-  .string({ required_error: 'Enter your password.' })
+  .string({ error: (iss) => iss.input === undefined ? 'Enter your password.' : undefined })
   .min(8, 'Password must be at least 8 characters.')
   .max(128, 'Password must be no more than 128 characters.');
 
 const emailField = z.preprocess(
   emptyToUndef,
   z
-    .string({ required_error: 'Enter a valid email address.' })
+    .string({ error: (iss) => iss.input === undefined ? 'Enter a valid email address.' : undefined })
     .trim()
     .toLowerCase()
     .max(120, 'Email must be no more than 120 characters.')
@@ -48,13 +48,13 @@ const emailField = z.preprocess(
 // backward compat — purane clients bina ke register kar sakte hain).
 const securityQuestionEntry = z.object({
   question_key: z
-    .string({ required_error: 'Select a security question.' })
+    .string({ error: (iss) => iss.input === undefined ? 'Select a security question.' : undefined })
     .trim()
     .refine((v) => v in QUESTION_BY_KEY, {
       message: 'Choose a question from the list.',
     }),
   answer: z
-    .string({ required_error: 'Enter the answer.' })
+    .string({ error: (iss) => iss.input === undefined ? 'Enter the answer.' : undefined })
     .trim()
     .min(2, 'Answer must be at least 2 characters.')
     .max(100, 'Answer must be no more than 100 characters.'),
@@ -79,7 +79,7 @@ export const registerSchema = z.object({
 
 export const loginSchema = z.object({
   phone: phoneField,
-  password: z.string({ required_error: 'Enter your password.' }).min(1, 'Enter your password.'),
+  password: z.string({ error: (iss) => iss.input === undefined ? 'Enter your password.' : undefined }).min(1, 'Enter your password.'),
 });
 
 export const driverRegisterSchema = z.object({
@@ -87,10 +87,10 @@ export const driverRegisterSchema = z.object({
   phone: phoneField,
   password: passwordField,
   vehicle_type: z.enum(['pickup', 'mini_truck', 'mini_tractor'], {
-    errorMap: () => ({ message: 'vehicle_type must be pickup, mini_truck, or mini_tractor.' }),
+    message: 'vehicle_type must be pickup, mini_truck, or mini_tractor.',
   }),
   vehicle_number: z
-    .string({ required_error: 'Enter the vehicle registration number.' })
+    .string({ error: (iss) => iss.input === undefined ? 'Enter the vehicle registration number.' : undefined })
     .trim()
     .min(4, 'Vehicle number must be at least 4 characters.')
     .max(20, 'Vehicle number must be no more than 20 characters.')
@@ -108,7 +108,7 @@ export const driverRegisterSchema = z.object({
   gender: z.preprocess(
     emptyToUndef,
     z.enum(['male', 'female', 'other', 'prefer_not_to_say'], {
-      errorMap: () => ({ message: 'Select a valid gender.' }),
+      message: 'Select a valid gender.',
     }).optional(),
   ),
   city: optText(2, 120, 'City must be 2-120 characters.'),
@@ -127,13 +127,13 @@ export const driverRegisterSchema = z.object({
   fuel_type: z.preprocess(
     emptyToUndef,
     z.enum(['diesel', 'petrol', 'cng', 'electric', 'other'], {
-      errorMap: () => ({ message: 'Select a valid fuel type.' }),
+      message: 'Select a valid fuel type.',
     }).optional(),
   ),
   ownership: z.preprocess(
     emptyToUndef,
     z.enum(['owned', 'financed', 'rented', 'other'], {
-      errorMap: () => ({ message: 'Select a valid ownership type.' }),
+      message: 'Select a valid ownership type.',
     }).optional(),
   ),
   license_number: z.preprocess(
@@ -173,7 +173,7 @@ export const driverRegisterSchema = z.object({
   // legacy clients keep working — hence not required (backward compat).
   consent: z.preprocess(
     (v) => (v === '' || v === undefined || v === null ? undefined : v),
-    z.boolean({ invalid_type_error: 'Consent must be true or false.' })
+    z.boolean({ error: (iss) => iss.input === undefined ? undefined : 'Consent must be true or false.' })
       .refine((v) => v === true, { message: 'Terms consent is required.' })
       .optional(),
   ),
@@ -198,7 +198,7 @@ function optDate(kind) {
   };
   return z.preprocess(
     emptyToUndef,
-    z.string({ required_error: 'Enter a date.' })
+    z.string({ error: (iss) => iss.input === undefined ? 'Enter a date.' : undefined })
       .regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'Enter the date in YYYY-MM-DD format.' })
       .refine((s) => {
         const [y, m, d] = s.split('-').map(Number);
@@ -233,7 +233,7 @@ export const adminLoginSchema = loginSchema;
 export const forgotPasswordSchema = z.object({
   phone: phoneField,
   method: z.enum(['questions', 'email'], {
-    errorMap: () => ({ message: 'method must be questions or email.' }),
+    message: 'method must be questions or email.',
   }),
 });
 
@@ -244,7 +244,7 @@ export const resetViaQuestionsSchema = z.object({
   answers: z
     .array(
       z
-        .string({ required_error: 'Enter the answer.' })
+        .string({ error: (iss) => iss.input === undefined ? 'Enter the answer.' : undefined })
         .trim()
         .min(1, 'Enter the answer.')
         .max(100, 'Answer must be no more than 100 characters.'),
@@ -257,7 +257,7 @@ export const resetViaQuestionsSchema = z.object({
 export const resetViaEmailSchema = z.object({
   method: z.literal('email'),
   token: z
-    .string({ required_error: 'Reset link is invalid or expired.' })
+    .string({ error: (iss) => iss.input === undefined ? 'Reset link is invalid or expired.' : undefined })
     .trim()
     .regex(/^[a-f0-9]{64}$/, { message: 'Reset link is invalid or expired.' }),
   new_password: passwordField,
@@ -266,7 +266,7 @@ export const resetViaEmailSchema = z.object({
 // PATCH /api/auth/me — self-service email (optional; uniqueness DB par).
 export const updateEmailSchema = z.object({
   email: z
-    .string({ required_error: 'Enter a valid email address.' })
+    .string({ error: (iss) => iss.input === undefined ? 'Enter a valid email address.' : undefined })
     .trim()
     .toLowerCase()
     .max(120, 'Email must be no more than 120 characters.')

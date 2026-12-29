@@ -11,17 +11,17 @@ export { parseAuthBody as parseBody, parseQuery };
 export const PAYMENT_METHODS = ['cash', 'online'];
 
 export const paymentMethodField = z.enum(PAYMENT_METHODS, {
-  errorMap: () => ({ message: 'payment_method must be cash or online.' }),
+  message: 'payment_method must be cash or online.',
 });
 
 const amountRs = z
-  .number({ invalid_type_error: 'amount must be a number.' })
+  .number({ error: (iss) => iss.input === undefined ? undefined : 'amount must be a number.' })
   .positive('amount must be greater than 0.')
   .max(10000000, 'amount is too high.');
 
 export const commissionUpdateSchema = z.object({
   pct: z
-    .number({ invalid_type_error: 'pct must be a number (0-100).' })
+    .number({ error: (iss) => iss.input === undefined ? undefined : 'pct must be a number (0-100).' })
     .min(0, 'pct must be at least 0.')
     .max(100, 'pct must be no more than 100.')
     .refine((v) => Math.round(v * 100) === v * 100, {
@@ -30,10 +30,10 @@ export const commissionUpdateSchema = z.object({
 });
 
 export const settlementCreateSchema = z.object({
-  driver_id: z.string({ required_error: 'Enter driver_id.' }).uuid('driver_id must be a UUID.'),
+  driver_id: z.string({ error: (iss) => iss.input === undefined ? 'Enter driver_id.' : undefined }).regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'driver_id must be a UUID.'),
   amount_rs: amountRs,
   method: z.enum(['cash', 'bank_transfer', 'upi'], {
-    errorMap: () => ({ message: 'method must be cash, bank_transfer, or upi.' }),
+    message: 'method must be cash, bank_transfer, or upi.',
   }),
   // Reference jahan applicable (bank/upi par required, cash par optional).
   reference_no: z
@@ -55,7 +55,7 @@ export const settleCommissionSchema = z
     note: z.string().trim().max(500, 'note must be no more than 500 characters.').optional(),
     method: z
       .enum(['cash', 'bank_transfer', 'upi'], {
-        errorMap: () => ({ message: 'method must be cash, bank_transfer, or upi.' }),
+        message: 'method must be cash, bank_transfer, or upi.',
       })
       .optional()
       .default('cash'),
@@ -72,20 +72,20 @@ export const settleCommissionSchema = z
   });
 
 export const adjustmentCreateSchema = z.object({
-  payment_id: z.string({ required_error: 'Enter payment_id.' }).uuid('payment_id must be a UUID.'),
+  payment_id: z.string({ error: (iss) => iss.input === undefined ? 'Enter payment_id.' : undefined }).regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'payment_id must be a UUID.'),
   // Signed integer paise deltas (corrections, append-only).
   commission_delta_paise: z
-    .number({ invalid_type_error: 'commission_delta_paise must be integer paise.' })
+    .number({ error: (iss) => iss.input === undefined ? undefined : 'commission_delta_paise must be integer paise.' })
     .int('commission_delta_paise must be a whole number.')
     .optional()
     .default(0),
   earning_delta_paise: z
-    .number({ invalid_type_error: 'earning_delta_paise must be integer paise.' })
+    .number({ error: (iss) => iss.input === undefined ? undefined : 'earning_delta_paise must be integer paise.' })
     .int('earning_delta_paise must be a whole number.')
     .optional()
     .default(0),
   reason: z
-    .string({ required_error: 'Enter a reason for the adjustment.' })
+    .string({ error: (iss) => iss.input === undefined ? 'Enter a reason for the adjustment.' : undefined })
     .trim()
     .min(3, 'Reason must be at least 3 characters.')
     .max(500, 'Reason must be no more than 500 characters.'),
@@ -94,21 +94,21 @@ export const adjustmentCreateSchema = z.object({
 });
 
 export const adjustmentListQuerySchema = z.object({
-  payment_id: z.string().uuid('payment_id must be a UUID.').optional(),
-  driver_id: z.string().uuid('driver_id must be a UUID.').optional(),
+  payment_id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'payment_id must be a UUID.').optional(),
+  driver_id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'driver_id must be a UUID.').optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 
 export const ledgerQuerySchema = z.object({
-  driver_id: z.string().uuid('driver_id must be a UUID.').optional(),
+  driver_id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'driver_id must be a UUID.').optional(),
   status: z.enum(['owed', 'partial', 'settled']).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 
 export const settlementsQuerySchema = z.object({
-  driver_id: z.string().uuid('driver_id must be a UUID.').optional(),
+  driver_id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'driver_id must be a UUID.').optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
